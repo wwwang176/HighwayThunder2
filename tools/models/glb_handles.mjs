@@ -1,22 +1,31 @@
-// Door handles added to a car model's GLB as it is (no Blender rebuild, which can move the rest of the body): short
-// dark bars on its doors, both sides, as the police SUV's - the JDM's generated ones were its body's own vertices
-// joined into one long ridge (glb_crease.mjs pressed them back into the doors; these stand in their place).
+// Door handles added into a car model's body, in its GLB as it is (no Blender rebuild, which can move the rest of the
+// body): short bars on its doors, both sides, in its paint - part of the `body` mesh's paint primitive itself (one draw
+// with the body, its paint job's texture: the door's own colour in every livery). The JDM's generated handles were its
+// body's own vertices joined into one long ridge (glb_crease.mjs pressed them back into the doors); these stand in
+// their place. Run after livery_even.py (the handles read the door's paint where it evened it).
 //
 //   node tools/models/glb_handles.mjs public/models/jdm.glb [--out OUT.glb]
 //
 // Each handle: a bar `LEN` m along, `HIGH` up, standing `OUT` m out of the door skin (|x| SKIN) and sunk `IN` into it,
 // its outer face `BEVEL` m smaller all round (its edges softened), centred at HANDLES' (z along, y up) - where the
-// generated handles' bumps were. A primitive of its own on the `body` mesh, material `handle` (near black, a little
-// gloss); one already there is replaced (run again: the same file).
+// generated handles' bumps were; flat-shaded; every vertex's UV PAINT_UV. Appended to the paint primitive's vertices
+// and triangles.
+//
+// The door's strip there too (STRIP: the triangles wholly on the skin in that band - the generated handles' long thin
+// ones, flattened): their UVs were 2 px wide slivers at the edges of the texture's islands, read as grey and dark
+// streaks; each gets three vertices of its own (the same place and normal) reading PAINT_UV - flat paint, no texel
+// some other part reads changed. What it changed is kept in `extras.handles` (run again: undone, done again).
 import fs from 'fs';
 
 const SKIN = 0.796;
+/** A texel plain paint in every livery, 30 px round (worked out over the JDM's six). */
+const PAINT_UV = [0.64502, 0.5415];
+const STRIP = { x0: 0.785, x1: 0.81, y0: 0.13, y1: 0.215, z0: -0.75, z1: 1.1 };
 const HANDLES = [
-  { z: 0.095, y: 0.172 }, // front door (its rear edge's end)
+  { z: 0.095, y: 0.172 }, // front door (by its rear edge)
   { z: 0.945, y: 0.172 }, // rear door
 ];
 const LEN = 0.17, HIGH = 0.035, OUT = 0.014, IN = 0.004, BEVEL = 0.006;
-const COLOR = [0.03, 0.03, 0.032, 1];
 
 const args = process.argv.slice(2);
 const src = args[0];
@@ -26,80 +35,122 @@ const buf = fs.readFileSync(src);
 const jlen = buf.readUInt32LE(12);
 const json = JSON.parse(buf.slice(20, 20 + jlen).toString());
 const binLen = buf.readUInt32LE(20 + jlen);
-let bin = buf.slice(28 + jlen, 28 + jlen + binLen);
+const bin = buf.slice(28 + jlen, 28 + jlen + binLen);
+const { accessors: accs, bufferViews: views } = json;
+
+const read = (i) => {
+  const a = accs[i], v = views[a.bufferView];
+  const n = { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type];
+  const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType];
+  if (v.byteStride && v.byteStride !== n * T.BYTES_PER_ELEMENT) throw new Error('interleaved attributes: not handled');
+  const off = (v.byteOffset || 0) + (a.byteOffset || 0);
+  return Array.from(new T(bin.buffer.slice(bin.byteOffset + off, bin.byteOffset + off + a.count * n * T.BYTES_PER_ELEMENT)));
+};
+
+const body = json.meshes[json.nodes.find((n) => n.name === 'body').mesh];
+const prim = body.primitives.find((p) => json.materials[p.material].name === 'paint');
+const attrs = ['POSITION', 'NORMAL', 'TEXCOORD_0'];
+for (const k of [...attrs.map((a) => prim.attributes[a]), prim.indices]) {
+  if (accs.filter((a) => a.bufferView === accs[k].bufferView).length !== 1) throw new Error('a shared buffer view: not handled');
+}
+let pos = read(prim.attributes.POSITION), nor = read(prim.attributes.NORMAL), uv = read(prim.attributes.TEXCOORD_0), idx = read(prim.indices);
+// (run again: what it did before undone first - the strip's triangles back on their own vertices, the added ones gone)
+const had = prim.extras?.handles;
+if (had) {
+  for (const [t, a, b, c] of had.strip) { idx[t] = a; idx[t + 1] = b; idx[t + 2] = c; }
+  pos = pos.slice(0, had.vertices[0] * 3); nor = nor.slice(0, had.vertices[0] * 3); uv = uv.slice(0, had.vertices[0] * 2);
+  idx = idx.slice(0, had.indices[0]);
+}
+const base = pos.length / 3;
+
+// The strip: each triangle wholly on the skin in STRIP, on three vertices of its own reading PAINT_UV.
+const onStrip = (k) => {
+  const x = Math.abs(pos[k * 3]), y = pos[k * 3 + 1], z = pos[k * 3 + 2];
+  return x >= STRIP.x0 && x <= STRIP.x1 && y >= STRIP.y0 && y <= STRIP.y1 && z >= STRIP.z0 && z <= STRIP.z1;
+};
+const strip = [];
+for (let t = 0; t < idx.length; t += 3) {
+  if (![0, 1, 2].every((c) => onStrip(idx[t + c]))) continue;
+  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  for (let c = 0; c < 3; c++) {
+    const k = idx[t + c];
+    pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+    nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
+    uv.push(...PAINT_UV);
+    idx[t + c] = pos.length / 3 - 1;
+  }
+}
 
 // The bars' faces (flat shaded: four vertices a face), both sides.
-const P = [], N = [], I = [];
-const quad = (a, b, c, d, n) => {
-  const k = P.length / 3;
-  for (const v of [a, b, c, d]) P.push(...v);
-  for (let i = 0; i < 4; i++) N.push(...n);
-  I.push(k, k + 1, k + 2, k, k + 2, k + 3);
+const quad = (a, b, c, d, n, t) => {
+  const k = pos.length / 3;
+  for (const v of [a, b, c, d]) { pos.push(...v); nor.push(...n); uv.push(...t); }
+  idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
 };
+const cross = (a, b, c) => {
+  const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  return [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+};
+const idxBase = idx.length;
 for (const side of [-1, 1]) {
   for (const h of HANDLES) {
+    const t = PAINT_UV;
     const xi = (SKIN - IN) * side, xo = (SKIN + OUT) * side;
-    const z0 = h.z - LEN / 2, z1 = h.z + LEN / 2, y0 = h.y - HIGH / 2, y1 = h.y + HIGH / 2;
-    const b = BEVEL;
-    // inner (on the skin) and outer (smaller) rectangles: [z, y] corners
+    const z0 = h.z - LEN / 2, z1 = h.z + LEN / 2, y0 = h.y - HIGH / 2, y1 = h.y + HIGH / 2, b = BEVEL;
     const inner = [[z0, y0], [z1, y0], [z1, y1], [z0, y1]].map(([z, y]) => [xi, y, z]);
     const outer = [[z0 + b, y0 + b], [z1 - b, y0 + b], [z1 - b, y1 - b], [z0 + b, y1 - b]].map(([z, y]) => [xo, y, z]);
-    // its outer face, facing out: wound counter-clockwise seen from outside (by its own normal, as the sides below)
-    {
-      const [a, b2, c] = outer;
-      const e = [b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      const nx = e[1] * f[2] - e[2] * f[1];
-      quad(...(nx * side > 0 ? outer : [outer[0], outer[3], outer[2], outer[1]]), [side, 0, 0]);
-    }
-    // its four slanted sides
-    const sides = [[0, 1], [1, 2], [2, 3], [3, 0]];
-    for (const [p, q] of sides) {
+    // its outer face, counter-clockwise seen from outside
+    quad(...(cross(...outer.slice(0, 3))[0] * side > 0 ? outer : [outer[0], outer[3], outer[2], outer[1]]), [side, 0, 0], t);
+    // its four slanted sides, each wound to face out of the bar
+    for (const [p, q] of [[0, 1], [1, 2], [2, 3], [3, 0]]) {
       const a = inner[p], bq = inner[q], c = outer[q], d = outer[p];
-      // the normal: across the edge, out of the bar
-      const e = [bq[0] - a[0], bq[1] - a[1], bq[2] - a[2]], f = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-      let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+      let n = cross(a, bq, d);
       const mid = [(a[0] + c[0]) / 2 - xi, (a[1] + c[1]) / 2 - h.y, (a[2] + c[2]) / 2 - h.z];
       const flip = n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2] < 0;
       const l = Math.hypot(...n);
       n = n.map((v) => (flip ? -v : v) / l);
-      quad(...(flip ? [a, d, c, bq] : [a, bq, c, d]), n);
+      quad(...(flip ? [a, d, c, bq] : [a, bq, c, d]), n, t);
     }
   }
 }
+prim.extras = { ...(prim.extras || {}), handles: { vertices: [base, pos.length / 3 - base], indices: [idxBase, idx.length - idxBase], strip } };
 
-// Append them: positions, normals, indices (each 4-aligned) to the binary chunk.
-const pad4 = (b) => (b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4))]) : b);
-bin = pad4(bin);
-const views = json.bufferViews, accs = json.accessors;
-const add = (data, target, type, componentType, extra = {}) => {
-  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-  views.push({ buffer: 0, byteOffset: bin.length, byteLength: bytes.length, target });
-  bin = pad4(Buffer.concat([bin, bytes]));
-  accs.push({ bufferView: views.length - 1, componentType, count: data.length / (type === 'VEC3' ? 3 : 1), type, ...extra });
-  return accs.length - 1;
+// The binary chunk again, view by view: the paint primitive's four with their new contents, the rest as they were.
+const fresh = new Map();
+const put = (accessor, data) => {
+  const a = accs[accessor];
+  a.count = data.length / ({ SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type]);
+  fresh.set(a.bufferView, data);
 };
-const pos = new Float32Array(P), nor = new Float32Array(N), idx = new Uint16Array(I);
-const min = [0, 1, 2].map((k) => Math.min(...P.filter((_, i) => i % 3 === k)));
-const max = [0, 1, 2].map((k) => Math.max(...P.filter((_, i) => i % 3 === k)));
-const aPos = add(pos, 34962, 'VEC3', 5126, { min, max });
-const aNor = add(nor, 34962, 'VEC3', 5126);
-const aIdx = add(idx, 34963, 'SCALAR', 5123);
-let mat = json.materials.findIndex((m) => m.name === 'handle');
-if (mat < 0) {
-  json.materials.push({ name: 'handle', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: COLOR, metallicFactor: 0.3, roughnessFactor: 0.45 } });
-  mat = json.materials.length - 1;
-}
-const body = json.meshes[json.nodes.find((n) => n.name === 'body').mesh];
-body.primitives = body.primitives.filter((p) => p.material !== mat); // (run again: replaced, not doubled)
-body.primitives.push({ attributes: { POSITION: aPos, NORMAL: aNor }, indices: aIdx, material: mat });
-json.buffers[0].byteLength = bin.length;
+put(prim.attributes.POSITION, new Float32Array(pos));
+put(prim.attributes.NORMAL, new Float32Array(nor));
+put(prim.attributes.TEXCOORD_0, new Float32Array(uv));
+const ia = accs[prim.indices];
+if (ia.componentType === 5121 || (ia.componentType === 5123 && pos.length / 3 > 65535)) ia.componentType = 5125;
+put(prim.indices, ia.componentType === 5125 ? new Uint32Array(idx) : new Uint16Array(idx));
+const pa = accs[prim.attributes.POSITION];
+pa.min = [0, 1, 2].map((k) => Math.min(...pos.filter((_, i) => i % 3 === k)));
+pa.max = [0, 1, 2].map((k) => Math.max(...pos.filter((_, i) => i % 3 === k)));
+const parts = [];
+let at = 0;
+views.forEach((v, i) => {
+  const data = fresh.has(i) ? Buffer.from(fresh.get(i).buffer) : bin.slice(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength);
+  v.byteOffset = at;
+  v.byteLength = data.length;
+  parts.push(data);
+  at += data.length;
+  const pad = (4 - (at % 4)) % 4;
+  if (pad) { parts.push(Buffer.alloc(pad)); at += pad; }
+});
+const newBin = Buffer.concat(parts);
+json.buffers[0].byteLength = newBin.length;
 
 let text = JSON.stringify(json);
 while (text.length % 4) text += ' ';
 const jsonChunk = Buffer.from(text);
 const head = Buffer.alloc(12), jh = Buffer.alloc(8), bh = Buffer.alloc(8);
-head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + jsonChunk.length + 8 + bin.length, 8);
+head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + jsonChunk.length + 8 + newBin.length, 8);
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
-bh.writeUInt32LE(bin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
-fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, bin]));
-console.log(`${HANDLES.length * 2} handles, ${pos.length / 3} vertices -> ${out}`);
+bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
+fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
+console.log(`${strip.length} strip triangles on plain paint; ${HANDLES.length * 2} handles in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
