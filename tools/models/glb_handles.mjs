@@ -4,13 +4,13 @@
 // body's own vertices joined into one long ridge (glb_crease.mjs pressed them back into the doors); these stand in
 // their place.
 //
-//   node tools/models/glb_handles.mjs public/models/jdm.glb [--out OUT.glb] [--snap tools/models/jdm-snap.json]
+//   node tools/models/glb_handles.mjs public/models/jdm.glb [--out OUT.glb]
 //
 // Each handle: a bar `LEN` m along, `HIGH` up, standing `OUT` m out of the door skin (|x| SKIN) and sunk `IN` into it,
 // its outer face `BEVEL` m smaller all round (its edges softened), centred at HANDLES' (z along, y up) - where the
 // generated handles' bumps were; flat-shaded; every vertex's UV PAINT_UV. Appended to the paint primitive's vertices
-// and triangles. Run after glb_crease.mjs and before livery_even.py (which paints the colours LINE_UV and TRIM_UV
-// read, and evens texels where it sees no triangle still reading them - those these read away from too).
+// and triangles. Run after glb_crease.mjs and before livery_even.py (which paints the colour LINE_UV reads, and evens
+// texels where it sees no triangle still reading them - those these read away from too).
 //
 // The door's strip there too (STRIP: the triangles wholly on the skin in that band - the generated handles' long thin
 // ones, flattened): their UVs were 2 px wide slivers at the edges of the texture's islands, read as grey and dark
@@ -36,26 +36,10 @@ const SHUT = {
   step: 0.01, wide: 0.006, lift: 0.0008, skin: [0.74, 0.87],
 };
 const LINE_UV = [(184 + 0.5) / 1024, (824 + 0.5) / 1024];
-// The doors' bottom edge, where they turn in to the sills: long thin triangles from the front door's front to the
-// rear door's rear, their UVs a 3 px column - read as a lumpy dark line with a black dot under it. Each wholly in
-// SILL reads TRIM_UV instead (the trim's colour: livery_even.py paints it there), on vertices of its own.
-const SILL = { x0: 0.765, x1: 0.8, y0: -0.337, y1: -0.316, z0: -0.72, z1: 0.66 };
-// Black too, the same way (whole, a hard edge to the paint - parts added on): the front bumper's canards, upper and
-// lower, both sides, with their roots - each triangle wholly in CANARD with a vertex at their tips (|x| `tip` or
-// more: the plates, and the faces slanting out from the bumper to them), but the bumper's side wall between their
-// rear ends (a face wholly at the tips, running up more than `wall` with under `along` along); and the rear bumper's
-// underside between and beside
-// the diffuser fins - each wholly in UNDER facing down (normal's y under `down`), or wholly below `low` (the narrow
-// steps there). (Their texture there: blue blurred into black, the canards half one, half the other.)
-const CANARD = { x0: 0.69, x1: 0.9, tip: 0.86, y0: -0.37, y1: -0.09, z0: -1.93, z1: -1.57, wall: 0.06, along: 0.05 };
-const UNDER = { x1: 0.62, y0: -0.36, y1: -0.145, z0: 1.95, down: -0.3, low: -0.1615 };
-const TRIM_UV = [(216 + 0.5) / 1024, (824 + 0.5) / 1024];
 
 const args = process.argv.slice(2);
 const src = args[0];
 const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : src;
-// (--snap FILE: glb_snap.py's triangles to snap to plain paint or the trim; not those in CANARD, decided here)
-const snap = args.includes('--snap') ? JSON.parse(fs.readFileSync(args[args.indexOf('--snap') + 1], 'utf8')) : null;
 
 const buf = fs.readFileSync(src);
 const jlen = buf.readUInt32LE(12);
@@ -131,71 +115,6 @@ for (const t of stripTris) {
     nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
     uv.push(...PAINT_UV);
     idx[t + c] = pos.length / 3 - 1;
-  }
-}
-
-// The trim's parts: each triangle of the sills' edge, the canards, the rear underside on three vertices of its own
-// reading TRIM_UV.
-const inBox = (k, b) => {
-  const x = Math.abs(pos[k * 3]), y = pos[k * 3 + 1], z = pos[k * 3 + 2];
-  return x >= (b.x0 ?? 0) && x <= b.x1 && y >= b.y0 && y <= b.y1 && z >= b.z0 && z <= (b.z1 ?? Infinity);
-};
-const isTrim = (t) => {
-  const k = [idx[t], idx[t + 1], idx[t + 2]];
-  if (k.every((v) => inBox(v, SILL))) return true;
-  const [a, b, c] = k.map(P);
-  const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-  const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-  const l = Math.hypot(...n);
-  if (!l) return false;
-  const tips = k.filter((v) => Math.abs(pos[v * 3]) >= CANARD.tip).length;
-  if (k.every((v) => inBox(v, CANARD)) && tips) {
-    // (a face wholly at the tips running up more than `wall` with hardly any length along: the bumper's side wall
-    // between the canards' rear ends, not a plate's edge - left the paint)
-    const span = (c) => Math.max(a[c], b[c], c === 1 ? pos[k[2] * 3 + 1] : pos[k[2] * 3 + 2]) - Math.min(a[c], b[c], c === 1 ? pos[k[2] * 3 + 1] : pos[k[2] * 3 + 2]);
-    const wall = tips === 3 && span(2) < CANARD.along && span(1) > CANARD.wall;
-    return !wall;
-  }
-  if (k.every((v) => inBox(v, UNDER))) return n[1] / l < UNDER.down || k.every((v) => pos[v * 3 + 1] <= UNDER.low);
-  return false;
-};
-let sill = 0;
-const stripped = new Set(strip.map(([t]) => t));
-for (let t = 0; t < idx.length; t += 3) {
-  if (stripped.has(t) || !isTrim(t)) continue;
-  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
-  for (let c = 0; c < 3; c++) {
-    const k = idx[t + c];
-    pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
-    nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
-    uv.push(...TRIM_UV);
-    idx[t + c] = pos.length / 3 - 1;
-  }
-  sill++;
-}
-
-// The snapped: each listed triangle (not one done above, nor wholly in CANARD) on vertices of its own reading plain
-// paint or the trim.
-let snapped = 0;
-if (snap) {
-  // (its list is of the model's triangles before this script added any - as here, what it added undone)
-  if (snap.triangles * 3 !== idx.length) throw new Error(`the snap list is for ${snap.triangles} triangles, the model has ${idx.length / 3}`);
-  const done = new Set(strip.map(([t]) => t));
-  for (const [kind, list] of [['paint', snap.paint], ['trim', snap.trim]]) {
-    for (const i of list) {
-      const t = i * 3;
-      if (done.has(t) || [0, 1, 2].every((c) => inBox(idx[t + c], CANARD))) continue;
-      strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
-      done.add(t);
-      for (let c = 0; c < 3; c++) {
-        const k = idx[t + c];
-        pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
-        nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
-        uv.push(...(kind === 'paint' ? PAINT_UV : TRIM_UV));
-        idx[t + c] = pos.length / 3 - 1;
-      }
-      snapped++;
-    }
   }
 }
 
@@ -325,4 +244,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length - inward.size - sill - snapped} strip triangles on plain paint, ${inward.size} facing in dropped, ${sill} on the trim (sills' edge, canards, rear underside), ${snapped} snapped; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
+console.log(`${strip.length - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
