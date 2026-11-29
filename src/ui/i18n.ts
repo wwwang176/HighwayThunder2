@@ -66,7 +66,7 @@ export const STRINGS = {
   'setup.police': { zh: '警察', en: 'Police' },
   'police.on': { zh: '開', en: 'On' },
   'police.off': { zh: '關', en: 'Off' },
-  'police.help': { zh: '路肩的警車　經過就開始追　被撞飛會放回賽道', en: 'Police on the shoulder: drive past and the chase is on; rammed hard, you are put back' },
+  'police.help': { zh: '加入警車追逐', en: 'Adds a police chase' },
   'setup.course.kicker': { zh: 'Course', en: '' },
   'setup.course': { zh: '路線', en: 'Course' },
   'course.highway': { zh: '高速公路', en: 'Highway' },

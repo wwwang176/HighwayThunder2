@@ -507,10 +507,15 @@ export class Garage {
     this.paint(jobs[(i + d + jobs.length) % jobs.length]);
   }
 
-  /** The race setup's rows the keys walk: how many rivals, how their cars are picked, each rival (custom only), the difficulty, the police (the highway only), the weather. */
+  /**
+   * The race setup's rows the keys walk: how many rivals, how their cars are picked, each rival (custom only), the
+   * difficulty (those two with rivals only: no one to pick cars for, no one it makes harder), the police (the highway
+   * only), the weather.
+   */
   private rowKeys(): string[] {
-    const each = this.sel.rivalMode === 'custom' ? this.sel.rivals.map((_, i) => `rival${i}`) : [];
-    return ['course', 'count', 'mode', ...each, 'difficulty', ...(this.sel.course === 'highway' ? ['police'] : []), 'weather'];
+    const rivals = this.sel.rivals.length > 0;
+    const each = rivals && this.sel.rivalMode === 'custom' ? this.sel.rivals.map((_, i) => `rival${i}`) : [];
+    return ['course', 'count', ...(rivals ? ['mode', ...each, 'difficulty'] : []), ...(this.sel.course === 'highway' ? ['police'] : []), 'weather'];
   }
 
   /** ↑ ↓ in the race setup: the row above or below. */
@@ -577,8 +582,11 @@ export class Garage {
   }
 
   private change(sel: CarSelection): void {
+    // (the keys' row kept on the same one where it is still there: rows come and go - no rivals, no car type or difficulty)
+    const was = this.rowKeys()[this.row];
     this.sel = sel;
-    this.row = Math.min(this.row, this.rowKeys().length - 1);
+    const keys = this.rowKeys();
+    this.row = keys.includes(was) ? keys.indexOf(was) : Math.min(this.row, keys.length - 1);
     this.draw();
   }
 
@@ -769,14 +777,16 @@ export class Garage {
 
   /**
    * The race setup's drawer: how many rivals (0-5), how their cars are picked (at random each race, the player's,
-   * or custom: only then each rival's car, one column per car type), the difficulty, the weather; what they mean behind a "?" each.
+   * or custom: only then each rival's car, one column per car type), the difficulty (those two hidden with no rivals),
+   * the weather; what they mean behind a "?" each.
    */
   private drawSetup(): void {
     const s = this.sel;
     const rows = this.rowKeys();
     const focus = (key: string) => (rows[this.row] === key ? 'focus' : '');
     const head = (kicker: Key, title: Key, aside = '') => `<div class="s-head"><span class="lbl dash">${t(kicker)}</span><h3>${t(title)}</h3><div class="aside">${aside}</div></div>`;
-    const custom = s.rivalMode === 'custom' && s.rivals.length > 0;
+    const rivals = s.rivals.length > 0;
+    const custom = s.rivalMode === 'custom' && rivals;
     const body = this.q('.s-body');
     const scrolled = body.scrollTop; // (redrawn on every change: kept where it was)
     body.innerHTML = html`
@@ -791,7 +801,7 @@ export class Garage {
             ? `<button class="s-btn ${n === s.rivals.length ? 'sel' : ''}" data-n="${n}"><span>${n}</span></button>`
             : `<button class="s-btn soon" aria-disabled="true" data-tip="${t('setup.count.max', { course: t(`course.${s.course}`), n: COURSE_RIVALS[s.course] })}"><span>${n}</span></button>`,
         ).join('')}</div></div>
-        <div class="s-sub ${focus('mode')}"><span class="lbl">${t('setup.mode')}</span><div class="s-modes">${MODES.map((m) => `<button class="s-btn ${m === s.rivalMode ? 'sel' : ''}" data-mode="${m}"><span>${t(`mode.${m}`)}</span></button>`).join('')}</div>${rowHelp('mode', ...MODES.map((m) => t(`mode.help.${m}`)))}</div>
+        ${rivals ? `<div class="s-sub ${focus('mode')}"><span class="lbl">${t('setup.mode')}</span><div class="s-modes">${MODES.map((m) => `<button class="s-btn ${m === s.rivalMode ? 'sel' : ''}" data-mode="${m}"><span>${t(`mode.${m}`)}</span></button>`).join('')}</div>${rowHelp('mode', ...MODES.map((m) => t(`mode.help.${m}`)))}</div>` : ''}
         ${custom ? `<div class="mx-head"><span></span>${PICKABLE.map((id) => `<div><span>${carName(id)}</span></div>`).join('')}<span></span></div>` : ''}
         ${(custom ? s.rivals : [])
           .map(
@@ -802,10 +812,14 @@ export class Garage {
           )
           .join('')}
       </div>
-      <div class="s-sec">
+      ${
+        rivals
+          ? `<div class="s-sec">
         ${head('setup.difficulty.kicker', 'setup.difficulty', rowHelp('difficulty', ...DIFFICULTIES.map((_, i) => t(`diff.hint.${i}` as Key))))}
         <div class="s-diff-row ${focus('difficulty')}">${DIFFICULTIES.map((_, i) => `<button class="s-btn ${i === s.difficulty ? 'sel' : ''}" data-d="${i}"><span>${t(`diff.${i}` as Key)}</span></button>`).join('')}</div>
-      </div>
+      </div>`
+          : ''
+      }
       ${
         s.course === 'highway'
           ? `<div class="s-sec">
