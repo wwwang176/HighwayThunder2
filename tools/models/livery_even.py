@@ -7,22 +7,23 @@ with one flat colour - the paint's own, or the trim's (#141414) - in each of REG
 - the shut line between the doors: dashes of a one-texel line, lighter and darker by turns - plain paint here; a
   line of one even colour laid over it instead (glb_handles.mjs), reading LINE_UV, where LINE (paint mixed LINE_MIX
   toward the trim) is painted in a square of texture no triangle uses; the trim's colour too, beside it (TRIM_AT),
-  read by the doors' bottom edge's long thin triangles (glb_handles.mjs: their own UVs a 3 px column, read as a
-  lumpy line with a black dot under it);
-- the rear bumper's underside between its diffuser fins: the trim colour (black, as beside them), not blue blurred
-  into black;
-- the front bumper's corners by the canards: the paint, not the canards' black smeared over them.
+  read by the doors' bottom edge's long thin triangles, the canards and the rear underside (glb_handles.mjs);
+- the front bumper's corners by the canards: the paint, not the canards' black smeared over them (the canards
+  themselves, and the rear bumper's underside, read the trim square: glb_handles.mjs).
 
 Each region is a box seen along one axis (the side: x, as |x|, both sides; front or rear: z), its triangles (wholly
 in its depth, facing as it says) clipped to it there with their UVs carried; their texels there (grown by GROW px)
-set, but a texel some triangle with no part in any region uses too left as it is. (Whole triangles reaching into the
+set, but a texel some triangle with no part in any region uses too left as it is (not counting triangles whose UVs
+are scrambled: see `scrambled`). (Whole triangles reaching into the
 door band took the black corner of a window frame with them; the handles' long thin triangles read plain paint:
 glb_handles.mjs.) (Evening small specks over the whole paint too was tried: it took the black corner of a window
 frame in the white paint, and the white paint's light grey shut lines - not done.)
 
     python -I tools/models/livery_even.py public/models/jdm.glb public/models/jdm [--mask OUT.png]
 
-Run after glb_crease.mjs (it reads the doors where that put them), before glb_handles.mjs.
+Run last, after glb_crease.mjs and glb_handles.mjs: it reads the triangles' UVs as they are in the end (the ones
+glb_handles.mjs gave their own one-texel UVs - plain paint, the line, the trim - read no texel here any more, so
+their old texels are free to even; triangles of no area in UV are left out).
 """
 import argparse
 import json
@@ -46,9 +47,7 @@ TRIM_AT = (216, 824)
 REGIONS = [
     dict(name='door round the handles', axis='x', a=[(-0.64, 0.17), (0.34, 1.04)], y=(0.13, 0.215), depth=(0.70, 0.85), colour='paint'),
     dict(name='shut line', axis='x', a=[(0.205, 0.26)], y=(-0.305, 0.255), depth=(0.70, 0.86), colour='paint'),
-    dict(name='rear bumper underside', axis='z', a=[(0.0, 0.36)], y=(-0.26, -0.15), depth=(1.95, 3.0),
-         facing=lambda n: n[1] < -0.3 and n[2] > 0.4, colour='trim'),
-    dict(name='front bumper corners', axis='z', a=[(0.72, 0.92)], y=(-0.385, -0.18), depth=(-3.0, -1.6),
+    dict(name='front bumper corners', axis='z', a=[(0.72, 0.92)], y=(-0.385, -0.09), depth=(-3.0, -1.55),
          facing=lambda n: n[0] > 0.5 and n[1] < 0.5, colour='paint'),
 ]
 
@@ -80,6 +79,8 @@ def region_footprint(r, pos, uv, tri, size):
     touched = np.zeros(len(tri), bool)
     ax = 0 if r['axis'] == 'x' else 2
     for i, t in enumerate(tri):
+        if not uv_area(uv, t):
+            continue
         p = pos[t]
         depth = np.abs(p[:, 0]) if ax == 0 else p[:, 2]
         if (depth < r['depth'][0]).any() or (depth > r['depth'][1]).any():
@@ -127,11 +128,35 @@ def glb_paint(path):
     return acc(prim['attributes']['POSITION'], np.float32, 3), acc(prim['attributes']['TEXCOORD_0'], np.float32, 2), idx
 
 
+def uv_area(uv, t):
+    """Whether a triangle covers any area in UV (not one texel read whole: glb_handles.mjs's)."""
+    a, b, c = uv[t[0]], uv[t[1]], uv[t[2]]
+    return abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 1e-12
+
+
+SCRAMBLED = 30
+
+
+def scrambled(pos, uv, tri):
+    """Which triangles' UVs are scrambled: their area in UV over their area on the car SCRAMBLED times the body's
+    median or more (by the mirrors' bases, a few square cm spread over half the texture: they read its blur, whatever
+    a few texels in it are)."""
+    p = pos[tri]
+    a3 = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1) / 2
+    q = uv[tri]
+    a2 = np.abs((q[:, 1, 0] - q[:, 0, 0]) * (q[:, 2, 1] - q[:, 0, 1]) - (q[:, 1, 1] - q[:, 0, 1]) * (q[:, 2, 0] - q[:, 0, 0])) / 2
+    ok = (a3 > 1e-9) & (a2 > 1e-12)
+    ratio = np.where(ok, a2 / np.maximum(a3, 1e-12), 0)
+    return ok & (ratio >= SCRAMBLED * np.median(ratio[ok]))
+
+
 def footprint(uv, tri, size):
-    """Texels of these triangles."""
+    """Texels of these triangles (those with an area in UV)."""
     im = Image.new('L', (size, size), 0)
     d = ImageDraw.Draw(im)
     for t in tri:
+        if not uv_area(uv, t):
+            continue
         d.polygon([(uv[k, 0] * size, uv[k, 1] * size) for k in t], fill=255)
     return np.asarray(im) > 0
 
@@ -151,7 +176,9 @@ def main():
         feet.append(foot)
         touched |= t
         print(f"{r['name']}: {int(t.sum())} triangles in part")
-    rest = footprint(uv, tri[~touched], size)
+    mixed = scrambled(pos, uv, tri)
+    print(f'{int(mixed.sum())} triangles with scrambled UVs left out of the texels kept')
+    rest = footprint(uv, tri[~touched & ~mixed], size)
     feet = [ndimage.binary_dilation(f, iterations=GROW) & ~rest for f in feet]
     h = LINE_HALF
     for cu, cv in (LINE_AT, TRIM_AT):
