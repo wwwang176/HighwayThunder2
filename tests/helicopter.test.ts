@@ -8,7 +8,7 @@ describe('police helicopter', () => {
     const at = times.map(heliOrbit);
     const aheads = at.map((o) => o.ahead), sides = at.map((o) => o.side);
     expect(Math.min(...aheads)).toBeLessThan(-20); // (behind)
-    expect(Math.max(...aheads)).toBeGreaterThan(60); // (ahead)
+    expect(Math.max(...aheads)).toBeGreaterThan(40); // (ahead)
     expect(Math.min(...aheads)).toBeGreaterThanOrEqual(HELI.orbitAhead - HELI.orbitLong - 1e-9);
     expect(Math.max(...aheads)).toBeLessThanOrEqual(HELI.orbitAhead + HELI.orbitLong + 1e-9);
     expect(Math.min(...sides)).toBeLessThan(-HELI.orbitSide * 0.9);
@@ -16,6 +16,16 @@ describe('police helicopter', () => {
     expect(aheads.filter((a) => a < 0).length / aheads.length).toBeGreaterThan(0.15); // (not just a moment)
     // (smoothly: no jump)
     for (let i = 1; i < at.length; i++) expect(Math.hypot(at[i].ahead - at[i - 1].ahead, at[i].side - at[i - 1].side)).toBeLessThan(3);
+  });
+
+  it('its circle within its light\'s reach of its car most of the time: lit, not the road ahead of it', () => {
+    // (the lamp ~0.9 m under it, the car's middle ~0.6 m up: its light reaches (height - 1.5) x tan(maxTilt) across)
+    const lit = times.filter((t) => {
+      const o = heliOrbit(t);
+      const spot = beamSpot(o.ahead, o.side, 0, 0, (heliHeight(t) - 1.5) * Math.tan(BEAM.maxTilt));
+      return spot.s === 0 && spot.d === 0;
+    });
+    expect(lit.length / times.length).toBeGreaterThan(0.85);
   });
 
   it('its height wanders a little around HELI.height', () => {

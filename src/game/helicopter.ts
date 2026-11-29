@@ -30,8 +30,8 @@ import { HeliGlow } from '../render/heliGlow';
 export const HELI = {
   height: 30,
   rise: 5,
-  orbitAhead: 25,
-  orbitLong: 70,
+  orbitAhead: 10, // (25 +- 70: out to 95 m ahead, its light - BEAM.maxTilt - short of the car 43% of the time, on the road 30-50 m ahead of it)
+  orbitLong: 40,
   orbitSide: 28,
   orbitPeriod: 45,
   wobble: 0.25, // (0.5: its pace past its turn's own, at times backwards - out 40-50 m ahead and back; under 17/45 never)
@@ -127,7 +127,7 @@ export const BEAM = {
   shadowMap: 512,
   shadowOffset: 0.02,
   shadowNormalBias: 0.02,
-  maxTilt: Math.PI / 3, // (its circling 36-74 degrees off straight down, 55 the median: on its car ~60% of it)
+  maxTilt: Math.PI / 3, // (its circling - HELI.orbitAhead +- orbitLong - within it of its car 90% of the time; 3 m short of it the median of the rest)
 };
 
 /**
