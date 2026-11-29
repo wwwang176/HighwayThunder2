@@ -55,8 +55,11 @@ export function egoOf(self: SelfState, p: CarParams, accel: AccelTable, latAccel
 
 const HALF_LENGTH = 2.2; // the car's, unless its SelfState says (the street racer's)
 const HALF_WIDTH = 0.93;
-/** Bumper gap (m) the emergency brake keeps when it has to step in. */
+/** Bumper gap (m) the emergency brake keeps when it has to step in, at speed or closing fast (DRIVER_TUNING.stopGapMin slower). */
 const STOP_GAP = 1.5;
+/** s of the closing speed, and of its own speed, added to `stopGapMin` (up to STOP_GAP). */
+const STOP_GAP_CLOSING = 0.4;
+const STOP_GAP_SPEED = 0.05;
 /**
  * Mutable: the tuning panel and benchmarks change it. `emergencyFrom`: m/s² of
  * braking it takes before the brake steps in (tailgate, brake late and hard).
@@ -90,6 +93,13 @@ export const DRIVER_TUNING = {
    * time it got there and clipped it.
    */
   pathLag: 0.3,
+  /**
+   * m the emergency brake keeps behind a car it creeps up on (+ STOP_GAP_CLOSING s of the closing speed and
+   * STOP_GAP_SPEED s of its own, up to STOP_GAP): under the planner's gapBehind (0.3 m). 1.5 m at any speed, crawling up
+   * behind a standing car it braked wherever the plan crept on (throttle and brake by turns, every 0.05-0.1 s, for good),
+   * and it stopped pull-outs from 2-4 m back halfway (150 standing starts: 65 got away, now 78). 1.5: as before.
+   */
+  stopGapMin: 0.25,
   /** Steer with the car type's trained network (PlannerDriver.tracker) where it has one; off: the plain tracker. */
   netTracker: true,
 };
@@ -146,7 +156,7 @@ export function emergencyBrake(
     // (bumper to bumper by the two bodies as they lie: the corner that gets there first)
     const gap = reachAlong(self.s, self.d, self.yaw, halfL, halfW, t, 0);
     if (gap === Infinity) continue;
-    const room = gap - STOP_GAP;
+    const room = gap - Math.min(STOP_GAP, DRIVER_TUNING.stopGapMin + STOP_GAP_CLOSING * closing + STOP_GAP_SPEED * Math.max(0, vS));
     const overlap = Math.min(t.dMax, self.d + halfD) - Math.max(t.dMin, self.d - halfD);
     const needHere = room <= 0.1 ? Infinity : (closing * closing) / (2 * room);
     // (the plans believed whatever stopping straight on would take: braking anyway past a share of the full brake, the

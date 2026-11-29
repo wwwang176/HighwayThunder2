@@ -119,6 +119,22 @@ describe('emergencyBrake', () => {
     expect(emergencyBrake({ ...self, yaw: -0.4 }, [slow], 0, [right(0), right(0)])).toBeGreaterThan(0.5);
   });
 
+  it('crawling up to a standing car it stops where the planner does, not 1.5 m back', () => {
+    const me = { s: 0, d: laneCenter(1), yaw: 0, vLong: 0.5, vLat: 0, yawRate: 0, speedCap: 80 };
+    const standing = (gap: number) => [{ id: 1, s: 2.2 + gap + 2.2, dMin: laneCenter(1) - 0.95, dMax: laneCenter(1) + 0.95, v: 0, length: 4.4 }];
+    expect(emergencyBrake(me, standing(0.6))).toBe(0); // the planner stops it 0.3 m back
+    expect(emergencyBrake(me, standing(0.3))).toBe(1);
+    // Pulling out from 3 m back at 2.4 m/s: 1.8 m left is still room enough.
+    expect(emergencyBrake({ ...me, vLong: 2.4 }, standing(1.8))).toBe(0);
+    expect(emergencyBrake({ ...me, vLong: 2.4 }, standing(1.2))).toBe(1);
+  });
+
+  it('at speed it keeps the full 1.5 m, however slowly it closes', () => {
+    const me = { s: 0, d: laneCenter(1), yaw: 0, vLong: 30, vLat: 0, yawRate: 0, speedCap: 80 };
+    const leader = [{ id: 1, s: 2.2 + 1.4 + 2.25, dMin: laneCenter(1) - 0.925, dMax: laneCenter(1) + 0.925, v: 29, length: 4.5 }];
+    expect(emergencyBrake(me, leader)).toBe(1);
+  });
+
   it('by the way it is going and its body as it lies: standing across the road, not for a car down the road', () => {
     // Crossways (90 deg), rolling 3 m/s across the road: not closing on a standing car 2.5 m down the road at all (by
     // its half length down the road, 1.2 m in front of its middle, it braked for good).
