@@ -4,7 +4,7 @@
 // body's own vertices joined into one long ridge (glb_crease.mjs pressed them back into the doors); these stand in
 // their place.
 //
-//   node tools/models/glb_handles.mjs public/models/jdm.glb [--out OUT.glb]
+//   node tools/models/glb_handles.mjs public/models/jdm.glb [--out OUT.glb] [--snap tools/models/jdm-snap.json]
 //
 // Each handle: a bar `LEN` m along, `HIGH` up, standing `OUT` m out of the door skin (|x| SKIN) and sunk `IN` into it,
 // its outer face `BEVEL` m smaller all round (its edges softened), centred at HANDLES' (z along, y up) - where the
@@ -41,18 +41,21 @@ const LINE_UV = [(184 + 0.5) / 1024, (824 + 0.5) / 1024];
 // SILL reads TRIM_UV instead (the trim's colour: livery_even.py paints it there), on vertices of its own.
 const SILL = { x0: 0.765, x1: 0.8, y0: -0.337, y1: -0.316, z0: -0.72, z1: 0.66 };
 // Black too, the same way (whole, a hard edge to the paint - parts added on): the front bumper's canards, upper and
-// lower, both sides - each triangle wholly in CANARD with a vertex at their tips (|x| `tip` or more) that is a plate's
-// face (normal's |y| `plate` or more), a plate's edge (every vertex at the tips) or a sliver (under `sliver` m2) - not
-// the bumper's side faces round them, joined to their tips too; and the rear bumper's underside between and beside
+// lower, both sides, with their roots - each triangle wholly in CANARD with a vertex at their tips (|x| `tip` or
+// more: the plates, and the faces slanting out from the bumper to them), but the bumper's side wall between their
+// rear ends (a face wholly at the tips, running up more than `wall` with under `along` along); and the rear bumper's
+// underside between and beside
 // the diffuser fins - each wholly in UNDER facing down (normal's y under `down`), or wholly below `low` (the narrow
 // steps there). (Their texture there: blue blurred into black, the canards half one, half the other.)
-const CANARD = { x0: 0.69, x1: 0.9, tip: 0.86, y0: -0.37, y1: -0.09, z0: -1.93, z1: -1.57, plate: 0.6, sliver: 3e-4, wall: 0.06, along: 0.05 };
+const CANARD = { x0: 0.69, x1: 0.9, tip: 0.86, y0: -0.37, y1: -0.09, z0: -1.93, z1: -1.57, wall: 0.06, along: 0.05 };
 const UNDER = { x1: 0.62, y0: -0.36, y1: -0.145, z0: 1.95, down: -0.3, low: -0.1615 };
 const TRIM_UV = [(216 + 0.5) / 1024, (824 + 0.5) / 1024];
 
 const args = process.argv.slice(2);
 const src = args[0];
 const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : src;
+// (--snap FILE: glb_snap.py's triangles to snap to plain paint or the trim; not those in CANARD, decided here)
+const snap = args.includes('--snap') ? JSON.parse(fs.readFileSync(args[args.indexOf('--snap') + 1], 'utf8')) : null;
 
 const buf = fs.readFileSync(src);
 const jlen = buf.readUInt32LE(12);
@@ -151,7 +154,7 @@ const isTrim = (t) => {
     // between the canards' rear ends, not a plate's edge - left the paint)
     const span = (c) => Math.max(a[c], b[c], c === 1 ? pos[k[2] * 3 + 1] : pos[k[2] * 3 + 2]) - Math.min(a[c], b[c], c === 1 ? pos[k[2] * 3 + 1] : pos[k[2] * 3 + 2]);
     const wall = tips === 3 && span(2) < CANARD.along && span(1) > CANARD.wall;
-    return Math.abs(n[1] / l) >= CANARD.plate || (tips === 3 && !wall) || l / 2 < CANARD.sliver;
+    return !wall;
   }
   if (k.every((v) => inBox(v, UNDER))) return n[1] / l < UNDER.down || k.every((v) => pos[v * 3 + 1] <= UNDER.low);
   return false;
@@ -169,6 +172,31 @@ for (let t = 0; t < idx.length; t += 3) {
     idx[t + c] = pos.length / 3 - 1;
   }
   sill++;
+}
+
+// The snapped: each listed triangle (not one done above, nor wholly in CANARD) on vertices of its own reading plain
+// paint or the trim.
+let snapped = 0;
+if (snap) {
+  // (its list is of the model's triangles before this script added any - as here, what it added undone)
+  if (snap.triangles * 3 !== idx.length) throw new Error(`the snap list is for ${snap.triangles} triangles, the model has ${idx.length / 3}`);
+  const done = new Set(strip.map(([t]) => t));
+  for (const [kind, list] of [['paint', snap.paint], ['trim', snap.trim]]) {
+    for (const i of list) {
+      const t = i * 3;
+      if (done.has(t) || [0, 1, 2].every((c) => inBox(idx[t + c], CANARD))) continue;
+      strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+      done.add(t);
+      for (let c = 0; c < 3; c++) {
+        const k = idx[t + c];
+        pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+        nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
+        uv.push(...(kind === 'paint' ? PAINT_UV : TRIM_UV));
+        idx[t + c] = pos.length / 3 - 1;
+      }
+      snapped++;
+    }
+  }
 }
 
 // The bars' faces (flat shaded: four vertices a face), both sides.
@@ -297,4 +325,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length - inward.size - sill} strip triangles on plain paint, ${inward.size} facing in dropped, ${sill} on the trim (sills' edge, canards, rear underside); ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
+console.log(`${strip.length - inward.size - sill - snapped} strip triangles on plain paint, ${inward.size} facing in dropped, ${sill} on the trim (sills' edge, canards, rear underside), ${snapped} snapped; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
