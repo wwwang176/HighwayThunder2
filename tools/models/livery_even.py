@@ -43,7 +43,8 @@ LINE_AT, LINE_HALF = (184, 824), 8  # (on the image's 8 px blocks: its compressi
 TRIM_AT = (216, 824)
 # Each: `axis` seen along ('x': the sides, |x|; 'z': front or rear), `a` its spans of the other across (|x| when axis
 # z, z when axis x), `y` from..to, `depth` from..to along the axis (every vertex), `facing` (optional: on the face's
-# normal, x made outward), `colour` 'paint' or 'trim'.
+# normal, x made outward), `whole` (optional: only triangles wholly in `y` - one reaching in from below clipped is a
+# thin strip of its UVs, grown over the rest of them), `colour` 'paint' or 'trim'.
 # (the door: not past |x| 0.85: the mirrors; up to y 0.215 only - up to 0.32 it took the black belt moulding too)
 REGIONS = [
     dict(name='door round the handles', axis='x', a=[(-0.64, 0.17), (0.34, 1.04)], y=(0.13, 0.215), depth=(0.70, 0.85), colour='paint'),
@@ -53,7 +54,7 @@ REGIONS = [
     # (between the lower canards and the splitter: their black blurred in from the side, and the splitter's stepped
     # into the paint; not the splitter's top, facing up)
     dict(name='under the lower canards', axis='z', a=[(0.66, 0.92)], y=(-0.4125, -0.33), depth=(-1.96, -1.7),
-         facing=lambda n: n[1] < 0.5, colour='paint'),
+         facing=lambda n: n[1] < 0.5, whole=True, colour='paint'),
 ]
 
 
@@ -89,6 +90,8 @@ def region_footprint(r, pos, uv, tri, size):
         p = pos[t]
         depth = np.abs(p[:, 0]) if ax == 0 else p[:, 2]
         if (depth < r['depth'][0]).any() or (depth > r['depth'][1]).any():
+            continue
+        if r.get('whole') and ((p[:, 1] < r['y'][0]).any() or (p[:, 1] > r['y'][1]).any()):
             continue
         if 'facing' in r:
             n = np.cross(p[1] - p[0], p[2] - p[0])
