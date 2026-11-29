@@ -8,7 +8,8 @@ with one flat colour - the paint's own, or the trim's (#141414) - in each of REG
   line of one even colour laid over it instead (glb_handles.mjs), reading LINE_UV, where LINE (paint mixed LINE_MIX
   toward the trim) is painted in a square of texture no triangle uses; the trim's colour too, beside it (TRIM_AT),
   read by the doors' bottom edge's long thin triangles, the canards and the rear underside (glb_handles.mjs);
-- the front bumper's corners by the canards: the paint, not the canards' black smeared over them (the canards
+- the front bumper's corners by the canards, and its faces between the lower canards and the splitter: the paint,
+  not the canards' black smeared over them nor the splitter's stepped into them (the canards
   themselves, and the rear bumper's underside, read the trim square: glb_handles.mjs).
 
 Each region is a box seen along one axis (the side: x, as |x|, both sides; front or rear: z), its triangles (wholly
@@ -49,6 +50,10 @@ REGIONS = [
     dict(name='shut line', axis='x', a=[(0.205, 0.26)], y=(-0.305, 0.255), depth=(0.70, 0.86), colour='paint'),
     dict(name='front bumper corners', axis='z', a=[(0.72, 0.92)], y=(-0.385, -0.09), depth=(-3.0, -1.55),
          facing=lambda n: n[0] > 0.5 and n[1] < 0.5, colour='paint'),
+    # (between the lower canards and the splitter: their black blurred in from the side, and the splitter's stepped
+    # into the paint; not the splitter's top, facing up)
+    dict(name='under the lower canards', axis='z', a=[(0.66, 0.92)], y=(-0.4125, -0.33), depth=(-1.96, -1.7),
+         facing=lambda n: n[1] < 0.5, colour='paint'),
 ]
 
 

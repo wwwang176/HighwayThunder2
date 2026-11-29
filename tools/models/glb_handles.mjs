@@ -46,7 +46,7 @@ const SILL = { x0: 0.765, x1: 0.8, y0: -0.337, y1: -0.316, z0: -0.72, z1: 0.66 }
 // the bumper's side faces round them, joined to their tips too; and the rear bumper's underside between and beside
 // the diffuser fins - each wholly in UNDER facing down (normal's y under `down`), or wholly below `low` (the narrow
 // steps there). (Their texture there: blue blurred into black, the canards half one, half the other.)
-const CANARD = { x0: 0.69, x1: 0.9, tip: 0.86, y0: -0.37, y1: -0.09, z0: -1.93, z1: -1.57, plate: 0.6, sliver: 3e-4 };
+const CANARD = { x0: 0.69, x1: 0.9, tip: 0.86, y0: -0.37, y1: -0.09, z0: -1.93, z1: -1.57, plate: 0.6, sliver: 3e-4, wall: 0.06, along: 0.05 };
 const UNDER = { x1: 0.62, y0: -0.36, y1: -0.145, z0: 1.95, down: -0.3, low: -0.1615 };
 const TRIM_UV = [(216 + 0.5) / 1024, (824 + 0.5) / 1024];
 
@@ -147,7 +147,11 @@ const isTrim = (t) => {
   if (!l) return false;
   const tips = k.filter((v) => Math.abs(pos[v * 3]) >= CANARD.tip).length;
   if (k.every((v) => inBox(v, CANARD)) && tips) {
-    return Math.abs(n[1] / l) >= CANARD.plate || tips === 3 || l / 2 < CANARD.sliver;
+    // (a face wholly at the tips running up more than `wall` with hardly any length along: the bumper's side wall
+    // between the canards' rear ends, not a plate's edge - left the paint)
+    const span = (c) => Math.max(a[c], b[c], c === 1 ? pos[k[2] * 3 + 1] : pos[k[2] * 3 + 2]) - Math.min(a[c], b[c], c === 1 ? pos[k[2] * 3 + 1] : pos[k[2] * 3 + 2]);
+    const wall = tips === 3 && span(2) < CANARD.along && span(1) > CANARD.wall;
+    return Math.abs(n[1] / l) >= CANARD.plate || (tips === 3 && !wall) || l / 2 < CANARD.sliver;
   }
   if (k.every((v) => inBox(v, UNDER))) return n[1] / l < UNDER.down || k.every((v) => pos[v * 3 + 1] <= UNDER.low);
   return false;
