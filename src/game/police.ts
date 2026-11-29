@@ -15,7 +15,7 @@ import type { Obstacle } from '../traffic/trafficAI';
 import { POLICE_SUV } from '../vehicles/cars';
 import type { DriveInput } from '../vehicles/handling';
 import { PLAYER_L, PLAYER_W, PlayerCar } from '../vehicles/playerCar';
-import { BLOCK, blockClear, blockD, blockSteer, BRAKE_CHECK, brakeCheckDue, chaseStarts, guardD, guardHorizon, inLine, isLost, lineClear, noseAhead, outOfSight, parkSpot, passD, phaseOf, pickTarget, POLICE_TUNING, pushing, racerVD, railSide, type Racer, reachTime, SHOULDER_D, SIDE, sideD, sideMode, sideSpeed, Sighting } from './policeLogic';
+import { BLOCK, blockClear, blockD, blockSteer, BRAKE_CHECK, brakeCheckDue, chaseStarts, guardD, guardHorizon, inLine, isLost, lineClear, noseAhead, outOfSight, outToStop, parkSpot, passD, phaseOf, pickTarget, POLICE_TUNING, pushing, racerVD, railSide, type Racer, reachTime, SHOULDER_D, SIDE, sideD, sideMode, sideSpeed, Sighting } from './policeLogic';
 import { coursePlan } from '../ai/coursePlanner';
 import type { Plan } from '../ai/planner';
 import type { Blocker } from './reset';
@@ -341,10 +341,10 @@ export class Police {
     p.driver.shoulder = true;
   }
 
-  /** As boxes in our road's coordinates (the racers' AIs). */
+  /** As boxes in our road's coordinates (the racers' AIs): one out to stop them hostile (kept out of the reach of). */
   boxes(out: TrafficBox[] = []): TrafficBox[] {
     out.length = 0;
-    for (const p of this.list) out.push({ ...p.car.footprint(), id: POLICE_BOX_ID - p.index, v: Math.max(0, p.car.speed) });
+    for (const p of this.list) out.push({ ...p.car.footprint(), id: POLICE_BOX_ID - p.index, v: Math.max(0, p.car.speed), hostile: outToStop(p.state) });
     return out;
   }
 

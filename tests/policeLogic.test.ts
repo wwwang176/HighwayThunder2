@@ -1,10 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { BLOCK, BRAKE_CHECK, blockClear, blockD, blockSteer, brakeCheckDue, noseAhead, passD, bustAllowed, chaseStarts, guardD, guardHorizon, isLost, outOfSight, POLICE_TUNING, lineClear, parkSpot, phaseOf, pickTarget, racerVD, ramInput, pushing, railSide, reachTime, SHOULDER_D, SIDE, sideD, sideMode, sideSpeed, Sighting, type Racer } from '../src/game/policeLogic';
+import { BLOCK, BRAKE_CHECK, blockClear, blockD, blockSteer, brakeCheckDue, noseAhead, outToStop, passD, bustAllowed, chaseStarts, guardD, guardHorizon, isLost, outOfSight, POLICE_TUNING, lineClear, parkSpot, phaseOf, pickTarget, racerVD, ramInput, pushing, railSide, reachTime, SHOULDER_D, SIDE, sideD, sideMode, sideSpeed, Sighting, type Racer } from '../src/game/policeLogic';
 import { KMH, LANE_WIDTH, RAIL_D, ROAD_HALF_WIDTH } from '../src/config';
 import type { SelfState, TrafficBox } from '../src/ai/sensors';
 import type { Plan } from '../src/ai/planner';
 
 const P = (s: number, isPlayer = false): Racer => ({ s, d: 0, v: 50, isPlayer });
+
+describe('outToStop', () => {
+  it('a police car chasing or guarding is one the racers keep out of the reach of; parked or pulling over, not', () => {
+    expect(outToStop('front')).toBe(true);
+    expect(outToStop('behind')).toBe(true);
+    expect(outToStop('parked')).toBe(false);
+    expect(outToStop('pullover')).toBe(false);
+  });
+});
 
 describe('policeLogic', () => {
   it('the chase starts as any racer comes within POLICE_TUNING.notice of a parked police car - a rival too', () => {

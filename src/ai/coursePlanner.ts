@@ -56,6 +56,19 @@ export const COURSE = {
   /** Every way ends against something before the horizon (cut short): 1 - the plan that ends slowest (braking the
    * most; the most promising of those), not the one going on furthest and fastest; 0 - as any plan. */
   deadEnd: 1,
+  /**
+   * A hostile car (TrafficBox.hostile: a police car out to stop it) swerves at a racer beside it and brakes in front of
+   * one behind it: going by where it heads straight on, the AI passed it a lane over with a hand's breadth to spare
+   * and was rammed as it turned. Its box grown `across` m either side (a lane: as far as one moves over to block, in
+   * ~1.3 s - 0.3 s late, 9 m/s²) and `back` m behind it (braking as hard as long) - each m of the car's body in that, a
+   * step, costs `cost` m of progress (a cost, not a wall: boxed in, it still gets by; its body itself a wall as any
+   * car's). The whole of it from now on: grown from now (nothing for 0.3 s), every plan had the lane change a second
+   * later than the last, till it was too late to get clear (worked out: training/policeReach.train.ts). cost 3: worked
+   * out, coming up on one guarding the road, catchable 20 of 32 times -> 2 (the street racer), 14 (the muscle car: it is
+   * on it so fast), 4 (the JDM), getting past it as soon (1: next to one from the outer lane it took the lane beside it
+   * rather than cross behind it to the far side). cost 0: off.
+   */
+  hostile: { cost: 3, across: LANE_WIDTH, back: 4.5 },
 };
 
 /** How plans came out, and the time they took (benchmarks). */
@@ -236,6 +249,7 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
   // What it is in already at the start (touching it, or within its margins: a knock, two cars turned side by side):
   // not a wall - every way out of it went into it, and it stood there (both did) - but no further into it (Node.pen).
   const stuck = boxes.filter((b) => depthInto(start.s, start.d, start.psi + start.beta, hl + along, hw + side, b, 0) > 0);
+  const hostile = K.hostile.cost > 0 ? boxes.filter((b) => b.hostile) : [];
   const inStart = new Set(stuck);
   const first: Node = { ...start, pen: stuck.map((b) => depthInto(start.s, start.d, start.psi + start.beta, hl + along, hw + side, b, 0)) };
   let layer: Node[] = [first];
@@ -334,6 +348,7 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
           else if (Math.abs(d - laneCenter(laneAt(d))) > ON_CENTRE) score -= P.lineCost * w;
           if (wasD !== null && Math.abs(d - wasD) < LANE_WIDTH / 4) score += P.keepCourseBonus * w;
           if (P.passCost > 0) score -= passShort(local, s, d, psi + beta, hl, hw, tA + dt) * w;
+          if (hostile.length) score -= inReach(hostile, s, d, psi + beta, hl, hw, tA + dt) * w;
           if (ego.preferD !== undefined) score -= (ego.preferCost ?? PREFER_COST) * Math.abs(d - ego.preferD) * w;
           const key = (Math.round(d / K.dCell) * 1000 + Math.round(v / K.vCell)) * 1000 + Math.round(wrap(psi) / K.psiCell) + 500;
           const old = next.get(key);
@@ -496,6 +511,30 @@ function tooClose(s: number, d: number, v: number, heading: number, psi: number,
     if (gap < keep) return true;
   }
   return false;
+}
+
+/** Where a hostile car could be (COURSE.hostile): its box grown across and back (one object: the search's hot loop). */
+const REACH: TrafficBox = { s: 0, dMin: 0, dMax: 0, v: 0, length: 0 };
+
+/**
+ * COURSE.hostile's cost for the car at (s, d), pointing `heading`, `t` s on: its body's depth (m) into where each of the
+ * hostile `boxes` could get to, times `cost`.
+ */
+function inReach(boxes: TrafficBox[], s: number, d: number, heading: number, hl: number, hw: number, t: number): number {
+  const H = COURSE.hostile;
+  const across = H.across, back = H.back;
+  let cost = 0;
+  for (const b of boxes) {
+    REACH.s = b.s - back / 2;
+    REACH.length = b.length + back;
+    REACH.dMin = b.dMin - across;
+    REACH.dMax = b.dMax + across;
+    REACH.v = b.v;
+    if (Math.abs(REACH.s + REACH.v * t - s) > REACH.length / 2 + hl + hw) continue;
+    const depth = depthInto(s, d, heading, hl, hw, REACH, t);
+    if (depth > 0) cost += H.cost * depth;
+  }
+  return cost;
 }
 
 /** passCost for the car at (s, d), pointing `heading`, at time t: what it is short of passRoom beside the boxes it is level with. */
