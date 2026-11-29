@@ -15,7 +15,7 @@
 // ones, flattened): their UVs were 2 px wide slivers at the edges of the texture's islands, read as grey and dark
 // streaks; each gets three vertices of its own (the same place and normal) reading PAINT_UV - flat paint, no texel
 // some other part reads changed. A strip triangle facing into the car, wholly over outward ones, is dropped (see
-// below). What it changed is kept in `extras.handles` (run again: undone, done again).
+// below). And the shut line between the doors, a thin strip over the skin (SHUT). What it changed is kept in `extras.handles` (run again: undone, done again).
 import fs from 'fs';
 
 const SKIN = 0.796;
@@ -27,6 +27,19 @@ const HANDLES = [
   { z: 0.945, y: 0.172 }, // rear door
 ];
 const LEN = 0.17, HIGH = 0.035, OUT = 0.014, IN = 0.004, BEVEL = 0.006;
+// The shut line between the doors, laid over the door (livery_even.py made the texture's broken one plain paint): a
+// strip `wide` across, `lift` out of the skin, following it, along these (y, z) points (the generated line's middle,
+// measured; both sides), reading LINE_UV - one even colour in each livery (livery_even.py paints it there).
+const SHUT = {
+  path: [[0.245, 0.242], [0.2, 0.238], [0.14, 0.229], [0.06, 0.226], [-0.03, 0.223], [-0.12, 0.222], [-0.21, 0.226], [-0.305, 0.232]],
+  step: 0.01, wide: 0.006, lift: 0.0008, skin: [0.74, 0.87],
+};
+const LINE_UV = [(184 + 0.5) / 1024, (824 + 0.5) / 1024];
+// The doors' bottom edge, where they turn in to the sills: long thin triangles from the front door's front to the
+// rear door's rear, their UVs a 3 px column - read as a lumpy dark line with a black dot under it. Each wholly in
+// SILL reads TRIM_UV instead (the trim's colour: livery_even.py paints it there), on vertices of its own.
+const SILL = { x0: 0.765, x1: 0.8, y0: -0.337, y1: -0.316, z0: -0.72, z1: 0.66 };
+const TRIM_UV = [(216 + 0.5) / 1024, (824 + 0.5) / 1024];
 
 const args = process.argv.slice(2);
 const src = args[0];
@@ -109,6 +122,25 @@ for (const t of stripTris) {
   }
 }
 
+// The sills' edge: each triangle wholly in SILL on three vertices of its own reading TRIM_UV.
+let sill = 0;
+for (let t = 0; t < idx.length; t += 3) {
+  const inSill = (k) => {
+    const x = Math.abs(pos[k * 3]), y = pos[k * 3 + 1], z = pos[k * 3 + 2];
+    return x >= SILL.x0 && x <= SILL.x1 && y >= SILL.y0 && y <= SILL.y1 && z >= SILL.z0 && z <= SILL.z1;
+  };
+  if (![0, 1, 2].every((c) => inSill(idx[t + c]))) continue;
+  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  for (let c = 0; c < 3; c++) {
+    const k = idx[t + c];
+    pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+    nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
+    uv.push(...TRIM_UV);
+    idx[t + c] = pos.length / 3 - 1;
+  }
+  sill++;
+}
+
 // The bars' faces (flat shaded: four vertices a face), both sides.
 const quad = (a, b, c, d, n, t) => {
   const k = pos.length / 3;
@@ -120,6 +152,60 @@ const cross = (a, b, c) => {
   return [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
 };
 const idxBase = idx.length;
+
+// The shut line: the door skin under each point (the outermost triangle facing out there, seen from the side), its
+// place and normal there.
+const skinAt = (side, y, z) => {
+  let best = null;
+  for (let t = 0; t < idxBase; t += 3) {
+    const k = [idx[t], idx[t + 1], idx[t + 2]];
+    if (k[1] === k[0] && k[2] === k[0]) continue;
+    const p = k.map(P);
+    if (p.some((v) => Math.sign(v[0]) !== side || Math.abs(v[0]) < SHUT.skin[0] || Math.abs(v[0]) > SHUT.skin[1])) continue;
+    if (faceX(t) * side <= 0) continue;
+    const d = (p[1][2] - p[0][2]) * (p[2][1] - p[0][1]) - (p[2][2] - p[0][2]) * (p[1][1] - p[0][1]);
+    if (!d) continue;
+    const b1 = ((z - p[0][2]) * (p[2][1] - p[0][1]) - (p[2][2] - p[0][2]) * (y - p[0][1])) / d;
+    const b2 = ((p[1][2] - p[0][2]) * (y - p[0][1]) - (z - p[0][2]) * (p[1][1] - p[0][1])) / d;
+    const b0 = 1 - b1 - b2;
+    if (b0 < -1e-6 || b1 < -1e-6 || b2 < -1e-6) continue;
+    const w = [b0, b1, b2];
+    const x = w.reduce((s, c, i) => s + c * p[i][0], 0);
+    if (best && Math.abs(x) <= Math.abs(best.x)) continue;
+    const n = [0, 1, 2].map((c) => w.reduce((s, wi, i) => s + wi * nor[k[i] * 3 + c], 0));
+    const l = Math.hypot(...n);
+    best = { x, n: n.map((c) => c / l) };
+  }
+  return best;
+};
+const zAt = (y) => {
+  const p = SHUT.path;
+  for (let i = 1; i < p.length; i++) if (y >= p[i][0] - 1e-9) return p[i][1] + ((y - p[i][0]) / (p[i - 1][0] - p[i][0])) * (p[i - 1][1] - p[i][1]);
+  return p[p.length - 1][1];
+};
+let shutQuads = 0;
+for (const side of [-1, 1]) {
+  const rows = [];
+  for (let y = SHUT.path[0][0]; y >= SHUT.path[SHUT.path.length - 1][0] - 1e-9; y -= SHUT.step) {
+    const z = zAt(y);
+    const row = [z - SHUT.wide / 2, z + SHUT.wide / 2].map((zz) => {
+      const s = skinAt(side, y, zz);
+      if (!s) throw new Error(`no door skin under the shut line at side ${side} y ${y.toFixed(3)} z ${zz.toFixed(3)}`);
+      return { p: [s.x + s.n[0] * SHUT.lift, y + s.n[1] * SHUT.lift, zz + s.n[2] * SHUT.lift], n: s.n };
+    });
+    rows.push(row);
+  }
+  for (let i = 1; i < rows.length; i++) {
+    const [a, b] = rows[i - 1], [c, d] = rows[i];
+    const k = pos.length / 3;
+    for (const v of [a, b, d, c]) { pos.push(...v.p); nor.push(...v.n); uv.push(...LINE_UV); }
+    // wound to face out of the car
+    const fx = (q, r, s) => (r.p[1] - q.p[1]) * (s.p[2] - q.p[2]) - (r.p[2] - q.p[2]) * (s.p[1] - q.p[1]);
+    idx.push(...(fx(a, b, d) * side > 0 ? [k, k + 1, k + 2, k, k + 2, k + 3] : [k, k + 2, k + 1, k, k + 3, k + 2]));
+    shutQuads++;
+  }
+}
+
 for (const side of [-1, 1]) {
   for (const h of HANDLES) {
     const t = PAINT_UV;
@@ -181,4 +267,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${HANDLES.length * 2} handles in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
+console.log(`${strip.length - inward.size - sill} strip triangles on plain paint, ${inward.size} facing in dropped, ${sill} sill edge ones on the trim; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);

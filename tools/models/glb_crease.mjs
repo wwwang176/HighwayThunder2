@@ -9,8 +9,8 @@
 // car than the door skin (|x| over SKIN, not past OUT: the mirrors, the arches' flares) is put back on it (|x| SKIN).
 // Both sides (x < 0 and x > 0). The band's vertices on the skin (|x| SKIN_NEAR of SKIN: the moved ones, the strip's
 // edges) take the door skin's own normal round them - the mean of the unmoved skin's stored normals (its body's normals
-// are its generator's, by no simple rule: worked out again from the triangles they left a darker band). Every other
-// vertex's left as it was.
+// are its generator's, by no simple rule: worked out again from the triangles they left a darker band). The pockets'
+// lower lips under the handles (LIP) are put out on the door round them. Every other vertex's left as it was.
 import fs from 'fs';
 
 const BAND = { y0: 0.14, y1: 0.205, z0: -0.75, z1: 1.1 };
@@ -19,6 +19,9 @@ const OUT = 0.85;
 const SKIN_NEAR = 0.012;
 /** Where the door skin's normal is taken from: up y from..to (the band left out), |x| within `near` of SKIN. */
 const AROUND = { y0: 0.0, y1: 0.42, near: 0.03 };
+/** The handle pockets' lower lips: up y from..to, along z in a handle's span; moved when under |x| `out`, onto the
+ *  vertices within `near` of them further out. */
+const LIP = { y0: 0.115, y1: 0.13, z: [[-0.02, 0.21], [0.83, 1.06]], out: 0.81, near: { y: 0.015, z: 0.12 } };
 
 const args = process.argv.slice(2);
 const src = args[0];
@@ -53,6 +56,7 @@ for (const prim of json.meshes[body.mesh].primitives) {
   const idx = indices(prim.indices);
   const was = pos.slice();
   const touched = new Set();
+  const lipped = new Set();
   for (let i = 0; i < count; i++) {
     const side = Math.sign(was[i * 3]);
     const x = Math.abs(was[i * 3]), y = was[i * 3 + 1], z = was[i * 3 + 2];
@@ -62,6 +66,29 @@ for (const prim of json.meshes[body.mesh].primitives) {
     touched.add(i);
     moved++;
   }
+  // The pockets' lower lips, under the handles: left on the skin's band line (|x| SKIN) while the door bulges out
+  // below it (|x| ~0.82) - a dent, lit lighter. Each lip vertex (LIP: up y from..to, along z in a handle's span, |x|
+  // under LIP.out) is put on the door round it: the mean |x| and normal of the vertices near it (LIP.near) further out.
+  for (let i = 0; i < count; i++) {
+    const side = Math.sign(was[i * 3]);
+    const x = Math.abs(was[i * 3]), y = was[i * 3 + 1], z = was[i * 3 + 2];
+    if (y < LIP.y0 || y > LIP.y1 || x >= LIP.out || x < SKIN - SKIN_NEAR || !LIP.z.some(([a, b]) => z >= a && z <= b)) continue;
+    let k = 0, sx = 0;
+    const n = [0, 0, 0];
+    for (let j = 0; j < count; j++) {
+      if (Math.sign(was[j * 3]) !== side || Math.abs(was[j * 3]) < LIP.out || Math.abs(was[j * 3]) > OUT) continue;
+      if (Math.abs(was[j * 3 + 1] - y) > LIP.near.y || Math.abs(was[j * 3 + 2] - z) > LIP.near.z) continue;
+      sx += Math.abs(was[j * 3]); n[0] += nor[j * 3]; n[1] += nor[j * 3 + 1]; n[2] += nor[j * 3 + 2];
+      k++;
+    }
+    if (!k) { console.warn(`a lip vertex at z ${z.toFixed(3)} y ${y.toFixed(3)}: no door round it - kept`); continue; }
+    const l = Math.hypot(...n);
+    pos[i * 3] = (sx / k) * side;
+    nor[i * 3] = n[0] / l; nor[i * 3 + 1] = n[1] / l; nor[i * 3 + 2] = n[2] / l;
+    lipped.add(i);
+    if (report) console.log(`lip side ${side} z ${z.toFixed(3)} y ${y.toFixed(3)}: |x| ${x.toFixed(3)} -> ${(sx / k).toFixed(3)} (${k} round it)`);
+  }
+  for (const i of lipped) touched.add(i);
   if (!touched.size) continue;
   // The band's skin vertices: the door skin's normal round each (the unmoved skin's stored normals, its own side,
   // within AROUND.along along, outside the band).

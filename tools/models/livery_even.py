@@ -1,14 +1,24 @@
 """
-A car's liveries' paint made even round its door handles: each paint job's texture (liveries.json) with the paint's
-own flat colour where the door should be plain:
+A car's liveries' paint made even where the generated texture went wrong: each paint job's texture (liveries.json)
+with one flat colour - the paint's own, or the trim's (#141414) - in each of REGIONS:
 
-- the door skin round its handles (DOORS: z from..to each door, clear of its shut lines; y from..to; |x| from..to,
-  not the mirrors): the part of every triangle inside it (clipped to it there, its UVs carried; grown by GROW px), all
-  of it set to the paint - the generated handles' marks (a dark smudge under the front one); a texel some triangle
-  with no part in there uses too left as it is. (Whole triangles reaching into the band took the black corner of a
-  window frame with them; the handles' long thin triangles themselves read plain paint now: glb_handles.mjs.)
-(Evening small specks over the whole paint too was tried: it took the black corner of a window frame in the white
-paint, and the white paint's light grey shut lines, broken into short bits by the image's compression - not done.)
+- the door skin round its handles (z from..to each door, clear of its shut lines; y from..to; |x| from..to, not the
+  mirrors): the generated handles' marks (a dark smudge under the front one);
+- the shut line between the doors: dashes of a one-texel line, lighter and darker by turns - plain paint here; a
+  line of one even colour laid over it instead (glb_handles.mjs), reading LINE_UV, where LINE (paint mixed LINE_MIX
+  toward the trim) is painted in a square of texture no triangle uses; the trim's colour too, beside it (TRIM_AT),
+  read by the doors' bottom edge's long thin triangles (glb_handles.mjs: their own UVs a 3 px column, read as a
+  lumpy line with a black dot under it);
+- the rear bumper's underside between its diffuser fins: the trim colour (black, as beside them), not blue blurred
+  into black;
+- the front bumper's corners by the canards: the paint, not the canards' black smeared over them.
+
+Each region is a box seen along one axis (the side: x, as |x|, both sides; front or rear: z), its triangles (wholly
+in its depth, facing as it says) clipped to it there with their UVs carried; their texels there (grown by GROW px)
+set, but a texel some triangle with no part in any region uses too left as it is. (Whole triangles reaching into the
+door band took the black corner of a window frame with them; the handles' long thin triangles read plain paint:
+glb_handles.mjs.) (Evening small specks over the whole paint too was tried: it took the black corner of a window
+frame in the white paint, and the white paint's light grey shut lines - not done.)
 
     python -I tools/models/livery_even.py public/models/jdm.glb public/models/jdm [--mask OUT.png]
 
@@ -24,8 +34,23 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 GROW = 2
-# (not past x1: the mirrors; up to y1 only - up to 0.32 it took the black belt moulding under the windows too)
-DOORS = dict(z=[(-0.64, 0.17), (0.34, 1.04)], y0=0.13, y1=0.215, x=0.70, x1=0.85)
+TRIM = '#141414'
+# The shut line's colour, and the free square of texture it's painted in (centre, half side; px of 1024).
+LINE_MIX = 0.28
+LINE_AT, LINE_HALF = (184, 824), 8  # (on the image's 8 px blocks: its compression keeps it one colour)
+TRIM_AT = (216, 824)
+# Each: `axis` seen along ('x': the sides, |x|; 'z': front or rear), `a` its spans of the other across (|x| when axis
+# z, z when axis x), `y` from..to, `depth` from..to along the axis (every vertex), `facing` (optional: on the face's
+# normal, x made outward), `colour` 'paint' or 'trim'.
+# (the door: not past |x| 0.85: the mirrors; up to y 0.215 only - up to 0.32 it took the black belt moulding too)
+REGIONS = [
+    dict(name='door round the handles', axis='x', a=[(-0.64, 0.17), (0.34, 1.04)], y=(0.13, 0.215), depth=(0.70, 0.85), colour='paint'),
+    dict(name='shut line', axis='x', a=[(0.205, 0.26)], y=(-0.305, 0.255), depth=(0.70, 0.86), colour='paint'),
+    dict(name='rear bumper underside', axis='z', a=[(0.0, 0.36)], y=(-0.26, -0.15), depth=(1.95, 3.0),
+         facing=lambda n: n[1] < -0.3 and n[2] > 0.4, colour='trim'),
+    dict(name='front bumper corners', axis='z', a=[(0.72, 0.92)], y=(-0.385, -0.18), depth=(-3.0, -1.6),
+         facing=lambda n: n[0] > 0.5 and n[1] < 0.5, colour='paint'),
+]
 
 
 def clip(poly, k, lo, hi):
@@ -48,22 +73,38 @@ def clip(poly, k, lo, hi):
     return poly
 
 
-def door_footprint(pos, uv, tri, size):
-    """Texels of the door skin round the handles: each outward triangle's part inside DOORS, in UV; and which
-    triangles have a part in there."""
+def region_footprint(r, pos, uv, tri, size):
+    """Texels of a region: each of its triangles' part inside it, in UV; and which triangles have a part in there."""
     im = Image.new('L', (size, size), 0)
     d = ImageDraw.Draw(im)
     touched = np.zeros(len(tri), bool)
+    ax = 0 if r['axis'] == 'x' else 2
     for i, t in enumerate(tri):
-        if (np.abs(pos[t, 0]) < DOORS['x']).any() or (np.abs(pos[t, 0]) > DOORS['x1']).any():
+        p = pos[t]
+        depth = np.abs(p[:, 0]) if ax == 0 else p[:, 2]
+        if (depth < r['depth'][0]).any() or (depth > r['depth'][1]).any():
             continue
-        poly = [(pos[k, 2], pos[k, 1], uv[k, 0], uv[k, 1]) for k in t]
-        for z0, z1 in DOORS['z']:
-            p = clip(clip(poly, 0, z0, z1), 1, DOORS['y0'], DOORS['y1'])
-            if len(p) >= 3:
-                d.polygon([(q[2] * size, q[3] * size) for q in p], fill=255)
+        if 'facing' in r:
+            n = np.cross(p[1] - p[0], p[2] - p[0])
+            l = np.linalg.norm(n)
+            if not l:
+                continue
+            n = n / l
+            n[0] *= np.sign(p[:, 0].mean()) or 1
+            if not r['facing'](n):
+                continue
+        across = p[:, 2] if ax == 0 else np.abs(p[:, 0])
+        poly = [(across[c], p[c, 1], uv[k, 0], uv[k, 1]) for c, k in enumerate(t)]
+        for a0, a1 in r['a']:
+            q = clip(clip(poly, 0, a0, a1), 1, *r['y'])
+            if len(q) >= 3:
+                d.polygon([(e[2] * size, e[3] * size) for e in q], fill=255)
                 touched[i] = True
     return np.asarray(im) > 0, touched
+
+
+def hex_rgb(h):
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
 
 
 def glb_paint(path):
@@ -104,18 +145,31 @@ def main():
     pos, uv, tri = glb_paint(a.glb)
     liveries = json.load(open(os.path.join(a.dir, 'liveries.json')))
     size = Image.open(os.path.join(a.dir, liveries[0]['file'])).size[0]
-    door, door_tris = door_footprint(pos, uv, tri, size)
-    rest = footprint(uv, tri[~door_tris], size)
-    door = ndimage.binary_dilation(door, iterations=GROW) & ~rest
-    print(f'the door round the handles: {int(door_tris.sum())} triangles in part, {int(door.sum())} texels')
+    feet, touched = [], np.zeros(len(tri), bool)
+    for r in REGIONS:
+        foot, t = region_footprint(r, pos, uv, tri, size)
+        feet.append(foot)
+        touched |= t
+        print(f"{r['name']}: {int(t.sum())} triangles in part")
+    rest = footprint(uv, tri[~touched], size)
+    feet = [ndimage.binary_dilation(f, iterations=GROW) & ~rest for f in feet]
+    h = LINE_HALF
+    for cu, cv in (LINE_AT, TRIM_AT):
+        if rest[cv - h - 4:cv + h + 4, cu - h - 4:cu + h + 4].any():
+            raise SystemExit('a colour square is on texture a triangle uses')
     for l in liveries:
         f = os.path.join(a.dir, l['file'])
         img = np.asarray(Image.open(f).convert('RGB')).copy()
-        p = np.array([int(l['paint'][i:i + 2], 16) for i in (1, 3, 5)], np.uint8)
-        changed = door & (np.abs(img.astype(np.int16) - p).max(-1) > 0)
-        img[door] = p
+        was = img.copy()
+        paint, trim = hex_rgb(l['paint']), hex_rgb(TRIM)
+        for r, foot in zip(REGIONS, feet):
+            img[foot] = (paint if r['colour'] == 'paint' else trim).round().astype(np.uint8)
+        (cu, cv), (tu, tv) = LINE_AT, TRIM_AT
+        img[cv - h:cv + h, cu - h:cu + h] = (paint * (1 - LINE_MIX) + trim * LINE_MIX).round().astype(np.uint8)
+        img[tv - h:tv + h, tu - h:tu + h] = trim.round().astype(np.uint8)
+        changed = np.abs(img.astype(np.int16) - was).max(-1) > 0
         Image.fromarray(img).save(f, quality=90)
-        print(f"{l['name']:7} {int(changed.sum())} texels round the handles set to {l['paint']}")
+        print(f"{l['name']:7} {int(changed.sum())} texels set")
         if a.mask and l is liveries[0]:
             mk = img.copy()
             mk[changed] = (255, 60, 200)
