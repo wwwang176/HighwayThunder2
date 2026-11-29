@@ -9,6 +9,23 @@ import { MEDIAN_NEAR_X, RAIL_D } from '../src/config';
 const plan = { points: [ { t: 0, s: 0, d: 0, v: 50 }, { t: 0.5, s: 25, d: 1, v: 50 }, { t: 1, s: 50, d: 1, v: 50 } ] };
 const self = { s: 0, d: 0, yaw: 0, vLong: 50, vLat: 0, yawRate: 0, speedCap: 80, wheel: 0 };
 
+describe('baseSteer at a crawl', () => {
+  // A plan turning left at full lock from a standstill (its course leading by the turn it takes, points 0.25 s apart).
+  const k = -Math.tan(DEFAULT_CAR.maxSteer) / DEFAULT_CAR.wheelbase;
+  const turning = (turn: number | undefined, v: number) => ({ points: [0, 0.25, 0.5, 0.75].map((t) => ({ t, s: v * t, d: 0, v, turn })) });
+  const slow = { ...self, vLong: 1 };
+
+  it('turns the wheel as far as the plan turns', () => {
+    expect(baseSteer(turning(k, 1), 0, slow, DEFAULT_CAR)).toBeLessThan(-0.95);
+    expect(baseSteer(turning(undefined, 1), 0, slow, DEFAULT_CAR)).toBeCloseTo(0, 9); // (its line straight on: nothing)
+  });
+
+  it('not at speed: the network learned its steering on the plain tracker as it was', () => {
+    const fast = { ...self, vLong: 20 };
+    expect(baseSteer(turning(k / 20, 20), 0, fast, DEFAULT_CAR)).toBe(baseSteer(turning(undefined, 20), 0, fast, DEFAULT_CAR));
+  });
+});
+
 describe('netTracker', () => {
   it('sees how far off the plan it is and how fast the plan moves, ahead', () => {
     const x = trackerInputs(plan, 0, { ...self, rearSpin: 2.5 }, 0.1, 0.7);

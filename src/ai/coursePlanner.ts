@@ -69,6 +69,8 @@ interface Node {
   beta: number; // the nose off the course (rad)
   /** The steering's own share of `beta` (about its rear axle: -atan(rearOffset * the turn)); the rest a slide that dies away. */
   bk?: number;
+  /** The turn it took to get here from its parent (1/m, its rear axle's, + toward +d). */
+  k?: number;
   score: number;
   t: number; // s into the plan
   /** What the beam keeps it by (value: the score, the speed it has, the turn it still has to make). */
@@ -150,8 +152,8 @@ export function coursePlan(ego: PlanEgo, traffic: TrafficBox[], previous: Previo
     const run = ((start.v + v) / 2) * dt;
     found = {
       points: [
-        { t: 0, s: start.s, d: start.d, v: start.v, psi: start.psi },
-        { t: dt, s: start.s + run * Math.cos(start.psi), d: start.d + run * Math.sin(start.psi), v, psi: start.psi },
+        { t: 0, s: start.s, d: start.d, v: start.v, psi: start.psi, turn: 0 },
+        { t: dt, s: start.s + run * Math.cos(start.psi), d: start.d + run * Math.sin(start.psi), v, psi: start.psi, turn: 0 },
       ],
     };
   }
@@ -338,7 +340,7 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
           if (old && old.score >= score) continue; // (the same state: the same speed and turn left)
           // (only then whether it can brake in time: one the beam would drop anyway needs no asking)
           if (!relaxed && tooClose(s, d, v, psi + beta, psi, hl, hw, side, inWay, tA + dt, margin, ego)) continue;
-          next.set(key, { s, d, v, psi, beta, bk, score, t: tA + dt, val: 0, parent: n, pen });
+          next.set(key, { s, d, v, psi, beta, bk, k: kappa, score, t: tA + dt, val: 0, parent: n, pen });
         }
       }
     }
@@ -439,11 +441,12 @@ function pointsOf(end: Node): PlanPoint[] {
   const points: PlanPoint[] = [];
   for (let i = 0; i < chain.length; i++) {
     const n = chain[i], m = chain[i + 1];
-    points.push({ t: n.t, s: n.s, d: n.d, v: n.v, psi: n.psi });
+    const turn = m?.k ?? 0; // (the turn it takes from here to the next)
+    points.push({ t: n.t, s: n.s, d: n.d, v: n.v, psi: n.psi, turn });
     if (!m) break;
     for (let t = n.t + COURSE.step; t < m.t - 1e-9; t += COURSE.step) {
       const u = (t - n.t) / (m.t - n.t);
-      points.push({ t, s: n.s + (m.s - n.s) * u, d: n.d + (m.d - n.d) * u, v: n.v + (m.v - n.v) * u, psi: n.psi + wrap(m.psi - n.psi) * u });
+      points.push({ t, s: n.s + (m.s - n.s) * u, d: n.d + (m.d - n.d) * u, v: n.v + (m.v - n.v) * u, psi: n.psi + wrap(m.psi - n.psi) * u, turn });
     }
   }
   return points;
