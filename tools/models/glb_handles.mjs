@@ -14,7 +14,8 @@
 // The door's strip there too (STRIP: the triangles wholly on the skin in that band - the generated handles' long thin
 // ones, flattened): their UVs were 2 px wide slivers at the edges of the texture's islands, read as grey and dark
 // streaks; each gets three vertices of its own (the same place and normal) reading PAINT_UV - flat paint, no texel
-// some other part reads changed. What it changed is kept in `extras.handles` (run again: undone, done again).
+// some other part reads changed. A strip triangle facing into the car, wholly over outward ones, is dropped (see
+// below). What it changed is kept in `extras.handles` (run again: undone, done again).
 import fs from 'fs';
 
 const SKIN = 0.796;
@@ -68,10 +69,37 @@ const onStrip = (k) => {
   const x = Math.abs(pos[k * 3]), y = pos[k * 3 + 1], z = pos[k * 3 + 2];
   return x >= STRIP.x0 && x <= STRIP.x1 && y >= STRIP.y0 && y <= STRIP.y1 && z >= STRIP.z0 && z <= STRIP.z1;
 };
+// (a strip triangle facing into the car: a fold of the generated handles' pockets, lying flat on the door now over the
+// outward skin there - the paint's two-sided, so drawn dark with its normal turned in, fighting the door for depth: a
+// dark slant above the rear handle. Dropped (made empty) where outward strip triangles cover it all.)
+const P = (k) => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]];
+const faceX = (t) => {
+  const [a, b, c] = [0, 1, 2].map((i) => P(idx[t + i]));
+  return (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+};
+const stripTris = [];
+for (let t = 0; t < idx.length; t += 3) if ([0, 1, 2].every((c) => onStrip(idx[t + c]))) stripTris.push(t);
+const inTri = (p, t) => {
+  const [a, b, c] = [0, 1, 2].map((i) => P(idx[t + i]));
+  const s = (u, w) => (w[2] - u[2]) * (p[1] - u[1]) - (w[1] - u[1]) * (p[2] - u[2]);
+  const d = [s(a, b), s(b, c), s(c, a)];
+  return d.every((x) => x >= -1e-9) || d.every((x) => x <= 1e-9);
+};
+const inward = new Set();
+for (const t of stripTris) {
+  const side = Math.sign(pos[idx[t] * 3]);
+  if (faceX(t) * side >= 0) continue;
+  const [a, b, c] = [0, 1, 2].map((i) => P(idx[t + i]));
+  const m = [0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3);
+  const samples = [m, ...[a, b, c].map((v) => v.map((x, k) => x + (m[k] - x) * 0.1))];
+  const outward = stripTris.filter((o) => o !== t && Math.sign(pos[idx[o] * 3]) === side && faceX(o) * side > 0);
+  if (samples.every((p) => outward.some((o) => inTri(p, o)))) inward.add(t);
+  else console.warn(`a strip triangle facing in at z ${m[2].toFixed(3)} y ${m[1].toFixed(3)} not covered: kept`);
+}
 const strip = [];
-for (let t = 0; t < idx.length; t += 3) {
-  if (![0, 1, 2].every((c) => onStrip(idx[t + c]))) continue;
+for (const t of stripTris) {
   strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  if (inward.has(t)) { idx[t + 1] = idx[t + 2] = idx[t]; continue; }
   for (let c = 0; c < 3; c++) {
     const k = idx[t + c];
     pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
@@ -153,4 +181,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length} strip triangles on plain paint; ${HANDLES.length * 2} handles in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
+console.log(`${strip.length - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${HANDLES.length * 2} handles in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
