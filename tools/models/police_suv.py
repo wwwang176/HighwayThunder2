@@ -4,6 +4,8 @@ docs/car-models.md).
 
 Run (Blender 5.x, headless):
   blender -b --factory-startup -P tools/models/police_suv.py -- [--out public/models/police-suv.glb] [--preview DIR] [--collider TS]
+then its livery's navy evened (the generated texture's lighter spots and mottling: patchy in the game):
+  python -I tools/models/livery_spots.py public/models/police-suv/police.jpg
 
 Its own:
 - its LEFT half (-x) kept and mirrored (`mirror=-1`): the concept images showed its left side, the right one (its push
