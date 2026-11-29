@@ -23,6 +23,14 @@ const GUARD_HORIZON = { least: 2, most: 8, more: 1 };
  */
 export type Racer = { s: number; d: number; v: number; isPlayer: boolean; done?: boolean; id?: number; plan?: Plan | null; yaw?: number; vLat?: number };
 
+/**
+ * A police car in `state` out to stop a racer (chasing, guarding): the racers' AIs keep out of where it could swerve
+ * or brake to (TrafficBox.hostile); parked or pulling over it is any car.
+ */
+export function outToStop(state: 'parked' | 'front' | 'behind' | 'pullover'): boolean {
+  return state === 'front' || state === 'behind';
+}
+
 /** How fast (m/s, + toward +d) a racer moves across the road (as PlannerDriver's egoOf). */
 export function racerVD(r: Racer): number {
   return r.v * Math.sin(r.yaw ?? 0) + (r.vLat ?? 0) * Math.cos(r.yaw ?? 0);

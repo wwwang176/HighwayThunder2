@@ -6,6 +6,7 @@
 import { it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { selfStateOf } from '../src/ai/driver';
+import { COURSE } from '../src/ai/coursePlanner';
 import { PlannerDriver } from '../src/ai/plannerDriver';
 import { mulberry32 } from '../src/ai/rng';
 import type { TrafficBox } from '../src/ai/sensors';
@@ -21,6 +22,9 @@ import { boxToFrame, OUR_FRAME } from '../src/road/frame';
 import { TrafficWorld, TRAFFIC_PLAN_EVERY } from '../src/sim/trafficWorld';
 import { wakers } from '../src/traffic/wake';
 import { PLAYER_L, PLAYER_W, PlayerCar } from '../src/vehicles/playerCar';
+
+/** HOSTILE_COST=<m>: COURSE.hostile.cost - the racers' AIs keeping out of the police's reach (0: as before 2026-11-29). */
+if (process.env.HOSTILE_COST !== undefined) COURSE.hostile.cost = Number(process.env.HOSTILE_COST);
 
 /** OLD=1: the police as before 2026-11-26 (no blocking; its target's line guessed without its heading). */
 const OLD = process.env.OLD === '1';

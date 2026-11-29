@@ -42,4 +42,9 @@ export interface TrafficBox {
    * crash.
    */
   phantom?: boolean;
+  /**
+   * Out to stop the car (a police car chasing or guarding): it may swerve or brake at it, not just go straight on -
+   * the planner keeps out of where it could get to (COURSE.hostile).
+   */
+  hostile?: boolean;
 }
