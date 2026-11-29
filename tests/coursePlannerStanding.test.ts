@@ -29,6 +29,14 @@ describe('coursePlan from a standstill behind a standing car', () => {
     expect(end(3, 0.9)).toBeGreaterThan(20);
   });
 
+  it('its points say how sharply it turns from each on (the rear axle\'s curvature): out to the left at the start', () => {
+    const plan = coursePlan(ego, [ahead(3.5)], null);
+    const first = plan.points[0].turn ?? 0;
+    expect(Math.abs(first)).toBeGreaterThan(0.1); // (1/m: full lock is tan(maxSteer) / wheelbase, ~0.25)
+    expect(Math.abs(first)).toBeLessThanOrEqual(ego.turnMax! + 1e-9);
+    expect(plan.points.every((q) => q.turn !== undefined)).toBe(true);
+  });
+
   it('but not 1.5 m (it does not back up)', () => {
     expect(end(1.5)).toBeLessThan(2);
   });

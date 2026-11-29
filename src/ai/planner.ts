@@ -92,6 +92,8 @@ export interface PlanPoint {
   v: number;
   /** Its course there (rad off the road's heading, + toward +d). */
   psi?: number;
+  /** How sharply it turns from here to the next point (1/m: its rear axle's path's curvature, + toward +d). */
+  turn?: number;
 }
 
 export interface Plan {
@@ -141,7 +143,10 @@ export interface PlanEgo {
   horizon?: number;
 }
 
-/** Where the plan is `t` seconds after it was made (between points: linear), and how fast it moves sideways there. */
+/**
+ * Where the plan is `t` seconds after it was made (between points: linear), how fast it moves sideways there, and the
+ * turn it takes from the point before (`turn`).
+ */
 export function planAt(p: Plan, t: number): PlanPoint & { dRate: number } {
   const pts = p.points;
   const step = pts.length > 1 ? pts[1].t - pts[0].t : 0.25; // its own (a plan of one point: any)
@@ -151,5 +156,5 @@ export function planAt(p: Plan, t: number): PlanPoint & { dRate: number } {
   const span = b.t - a.t;
   const u = span > 0 ? Math.min(1, Math.max(0, (t - a.t) / span)) : 0;
   const dRate = span > 0 && t < b.t ? (b.d - a.d) / span : 0;
-  return { t, s: a.s + (b.s - a.s) * u, d: a.d + (b.d - a.d) * u, v: a.v + (b.v - a.v) * u, dRate };
+  return { t, s: a.s + (b.s - a.s) * u, d: a.d + (b.d - a.d) * u, v: a.v + (b.v - a.v) * u, dRate, turn: a.turn };
 }

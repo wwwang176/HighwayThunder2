@@ -33,7 +33,14 @@ export const ACROSS_YAW = 0.4;
 const clamp = (x: number, m = 3) => Math.max(-m, Math.min(m, x));
 
 /** The plain tracker's pull back onto the plan: cross-track gain (1/s). */
-export const TRACK_TUNING = { k: 0.8 };
+/**
+ * `turnFull`, `turnTo` (m/s): up to the first the plain tracker turns the wheel as far as the plan's own turn takes
+ * (PlanPoint.turn, on top of Stanley), fading out by the second. Stanley alone steers by how far off the plan's line
+ * the car is, and at a crawl that is next to nothing: pulling out from behind a standing car the plan asked for full
+ * lock and it got a third to a half, the car fell behind the plan's turn and the pull-out failed. Faster than
+ * `turnTo` as before (the networks were trained on it so). turnTo 0: off.
+ */
+export const TRACK_TUNING = { k: 0.8, turnFull: 3, turnTo: 6 };
 
 /**
  * Steering input (-1..1) toward lateral position `dAim` moving sideways at
@@ -52,10 +59,18 @@ export function trackSteer(dAim: number, rate: number, d: number, yaw: number, v
   return Math.max(-1, Math.min(1, angle / steerRange(vLong, p)));
 }
 
-/** The plain tracker's steering: Stanley aiming `PLANNER.trackerLead` s ahead on the plan. */
+/**
+ * The plain tracker's steering: Stanley aiming `PLANNER.trackerLead` s ahead on the plan; at a crawl (TRACK_TUNING
+ * turnFull / turnTo) the wheel the plan's turn there takes added (its rear axle on the turn: tan(wheel) = wheelbase x turn).
+ */
 export function baseSteer(plan: Plan, age: number, self: SelfState, p: CarParams): number {
   const aim = planAt(plan, age + PLANNER.trackerLead);
-  return trackSteer(aim.d, aim.dRate, self.d, self.yaw, self.vLong, self.vLat, p);
+  const steer = trackSteer(aim.d, aim.dRate, self.d, self.yaw, self.vLong, self.vLat, p);
+  const { turnFull, turnTo } = TRACK_TUNING;
+  const share = turnTo > turnFull ? Math.max(0, Math.min(1, (turnTo - Math.abs(self.vLong)) / (turnTo - turnFull))) : 0;
+  if (share === 0 || !aim.turn) return steer;
+  const wheel = Math.atan(p.wheelbase * aim.turn) / steerRange(self.vLong, p);
+  return Math.max(-1, Math.min(1, steer + share * wheel));
 }
 
 /** The network's inputs, each scaled to about -1..1. */
