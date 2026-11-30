@@ -10,7 +10,8 @@ texture (liveries.json) with one flat colour - the paint's own, or the trim's (#
 - the front bumper's corners by the canards, and its faces between the lower canards and the splitter: the paint,
   not the canards' black smeared over them nor the splitter's stepped into them;
 
-the parts black whole (trim_parts: the canards, the doors' bottom edge, the rear underside) the trim's; and the front
+the parts black whole (trim_parts: the canards, the doors' bottom edge, the rear underside, the A pillars' outside) the
+trim's; the roof's black untinted (ROOF); and the front
 bumper's lower half's blur between paint and black sharpened (SHARP_ZONE).
 
 Each region is a box seen along one axis (the side: x, as |x|, both sides; front or rear: z), its triangles (wholly
@@ -52,10 +53,16 @@ LINE_AT, LINE_HALF = (184, 824), 8  # (on the image's 8 px blocks: its compressi
 #   rear door's rear, their UVs a 3 px column - a lumpy dark line with a black dot under it, made one black;
 # - the rear bumper's underside between and beside the diffuser fins: each wholly in UNDER facing down (normal's y
 #   under `down`) or wholly below `low` (the narrow steps there) - blue blurred into black between the fins.
+# - the A pillars' faces outside the car, black like the roof and the other pillars: the generated texture had them
+#   paint up their lower half, blurred into black above. Each triangle's middle in a box (|x|, y, z from..to: the
+#   pillar; its knuckle up at the roof; its root by the mirror, down to the hood - not the door frame behind it),
+#   facing out - not the inside of them.
 CANARD = dict(x0=0.69, x1=0.9, tip=0.86, y0=-0.37, y1=-0.09, z0=-1.93, z1=-1.57, wall=0.06, along=0.05,
               plate=0.6, sliver=3e-4, grow=0)
 SILL = dict(x0=0.765, x1=0.8, y0=-0.337, y1=-0.316, z0=-0.72, z1=0.66, grow=1)
 UNDER = dict(x0=0.0, x1=0.62, y0=-0.36, y1=-0.145, z0=1.95, z1=3.0, down=-0.3, low=-0.1615, grow=1)
+A_PILLAR = dict(boxes=[((0.53, 0.72), (0.39, 0.66), (-0.75, -0.16)), ((0.53, 0.58), (0.655, 0.70), (-0.20, -0.12)),
+                       ((0.69, 0.735), (0.31, 0.36), (-0.70, -0.58))], grow=1)
 # The front bumper's lower half (a box every vertex of a triangle is in): its texture blurs the paint into black
 # across 3-5 texels (into the splitter, the intakes); each texel between the two (within OFF_LINE of the line from
 # the paint to the trim) pushed SHARPEN times further from the middle - the blur about a third as wide, still soft.
@@ -74,6 +81,13 @@ SAT, LUM, SOFT = 60, 110, 0
 FRAME, FRAME_W = (40, 40, 42), 1
 # (dark texels in a patch of DARK_AREA px or more stay as they are: the intakes, not a blotch or a ring)
 DARK, DARK_AREA = 70, 150
+# The roof, its pillars, rails and the window frames (each triangle's middle above `y`, the belt line): their black
+# drawn with a little of each livery's paint in it - reddish on the red car, bluish on the blue, along the rails over
+# the side windows. Each texel of theirs (grown `grow` px over texels no other triangle reads: the ones sampled at
+# their edges) dark in the white livery (its mean under `lum`: its black there is grey, no tint) that livery's in
+# every one - the same black, its shading kept; their paint and the brake light left (not dark, or the same in every
+# livery anyway).
+ROOF = dict(y=0.30, lum=60, grow=2)
 # Each: `axis` seen along ('x': the sides, |x|; 'z': front or rear), `a` its spans of the other across (|x| when axis
 # z, z when axis x), `y` from..to, `depth` from..to along the axis (every vertex), `facing` (optional: on the face's
 # normal, x made outward), `whole` (optional: only triangles wholly in `y` - one reaching in from below clipped is a
@@ -210,8 +224,14 @@ def trim_parts(pos, tri):
     plate = (np.abs(ny) >= CANARD['plate']) | ((tips == 3) & ~wall) | (area < CANARD['sliver'])
     canard = in_box(p, CANARD) & (tips > 0) & plate
     under = in_box(p, UNDER) & ((ny < UNDER['down']) | (p[:, :, 1] <= UNDER['low']).all(1))
+    c = p.mean(1)
+    out = n[:, 0] * np.sign(c[:, 0]) > 0
+    ac = np.abs(c[:, 0])
+    pillar = np.zeros(len(tri), bool)
+    for (x0, x1), (y0, y1), (z0, z1) in A_PILLAR['boxes']:
+        pillar |= (ac > x0) & (ac < x1) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > z0) & (c[:, 2] < z1)
     return [('canards', canard, CANARD['grow']), ('doors\' bottom edge', in_box(p, SILL), SILL['grow']),
-            ('rear underside', under, UNDER['grow'])]
+            ('rear underside', under, UNDER['grow']), ('A pillars', pillar & out, A_PILLAR['grow'])]
 
 
 def sharpen(img, mask, paint, trim):
@@ -336,6 +356,13 @@ def main():
     hmask &= ~big[lab]
     grey_a = ndimage.gaussian_filter(is_grey.astype(np.float32), SOFT) if SOFT else is_grey.astype(np.float32)
     print(f'the headlights\' housings: {int(hz.sum())} triangles, {int(hmask.sum())} texels, {int((hmask & is_grey).sum())} grey')
+    # the roof's black: its texels (but those any triangle below reads too) dark in the white livery
+    on_roof = (p.mean(1)[:, 1] > ROOF['y']) & ~mixed
+    white = np.asarray(Image.open(os.path.join(a.dir, next(l for l in liveries if l['name'] == 'white')['file'])).convert('RGB'))
+    below = footprint(uv, tri[~on_roof & ~mixed], size)
+    roof = (ndimage.binary_dilation(footprint(uv, tri[on_roof], size), iterations=ROOF['grow']) & ~below
+            & (white.astype(np.int32).mean(-1) < ROOF['lum']))
+    print(f'the roof: {int(on_roof.sum())} triangles, {int(roof.sum())} texels its black untinted')
     h = LINE_HALF
     cu, cv = LINE_AT
     if rest[cv - h - 4:cv + h + 4, cu - h - 4:cu + h + 4].any():
@@ -344,6 +371,7 @@ def main():
         f = os.path.join(a.dir, l['file'])
         img = np.asarray(Image.open(f).convert('RGB')).copy()
         was = img.copy()
+        img[roof] = white[roof]
         paint, trim = hex_rgb(l['paint']), hex_rgb(TRIM)
         for r, foot in zip(REGIONS, feet):
             img[foot] = (paint if r['colour'] == 'paint' else trim).round().astype(np.uint8)
