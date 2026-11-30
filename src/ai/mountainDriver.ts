@@ -218,6 +218,8 @@ export const MOUNTAIN_DRIVER = {
     hugLat: 20.1,
     /** Onto the middle `toPinEarly` m before the kick (eased onto it right up to it, it came into the kick moving in). */
     toPinEarly: 26.4,
+    /** Where across it kicks: `hugEntry` of the way from the middle (0) to its room's inside edge (1). */
+    hugEntry: 0,
   },
   /** Past the finish, braked down to this (m/s; 40 km/h, as the highway's FINISHED_SPEED). */
   pastFinish: 40 / 3.6,
@@ -564,7 +566,11 @@ export class MountainDriver implements RivalDriver {
     this.toPin = null;
     const next = this.hairpins.find((h) => h !== this.done && h.to > self.s && h.from - v * D0.kickEarly - self.s <= D0.approach);
     // (hugging the inside: kicked from the middle)
-    if (next && v >= D0.minSpeed) this.toPin = { kickAt: next.from - v * D0.kickEarly, d: D0.inside ? 0 : -next.dir * D0.entryOut };
+    if (next && v >= D0.minSpeed) {
+      const kickAt = next.from - v * D0.kickEarly;
+      // (hugging the inside: kicked from the middle, or hugEntry of the way from it to its room's inside edge)
+      this.toPin = { kickAt, d: D0.inside ? next.dir * D0.hugEntry * this.roomAt(kickAt) : -next.dir * D0.entryOut };
+    }
     // (out of a drift - this.recover: its path from where it came out back to its line slowly; a planner's offsets on
     // top of it - its own passing left out, `want` 0)
     this.offset += (want - this.offset) * Math.min(1, PHYSICS_DT * (this.recover > 0 && want === 0 ? T.drift.merge : T.passRate));
