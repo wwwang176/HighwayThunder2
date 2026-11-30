@@ -28,6 +28,7 @@ export const POLICE_SUV: CarSpec = {
     rearGrip: 1.9, // (with its low centre of mass: less weight on the rear tyres pulling away; 1.75 slid 16 deg on power at 100 km/h)
     rearLongGrip: 1,
     escGain: MUSCLE_CAR.params.escGain * 3,
+    comFwd: 0.127, // (the muscle car's as it was made: that one's grew with its body - modelScale.ts -, not this one)
     comY: -0.4, // low: on its model's size and big wheels it rolled over at full lock at 200 km/h (the muscle car's -0.1); -0.3 leant 5 deg
     // Its model's (tools/models/police_suv.py): its body (not the mirrors), its axles, its 285/45 R22 tyres.
     width: 1.98,

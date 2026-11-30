@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarStyle } from './cars/types';
 import { addDiscSlots } from './brakeDisc';
 import { addTread } from './tyreTread';
+import { FILE_GROUND, modelScale } from './modelScale';
 
 /**
  * Car bodies made in Blender (tools/models/*.py → public/models/*.glb, see
@@ -18,7 +19,7 @@ import { addTread } from './tyreTread';
  * it sits on that wheel (it steers with the wheel but doesn't roll; mirrored on
  * the left); maybe exhaust pipes, `exhaust_0`, `exhaust_1`, ..., each with its
  * origin at its tip (models.ts: root.userData.exhausts). The body's origin is the centre of the physics box (ground at
- * -0.55), its nose toward -Z.
+ * -0.55), its nose toward -Z. Some are drawn bigger than made (modelScale.ts): grown here as they load.
  *
  * Beside it, `<file without .glb>/liveries.json`: the paint jobs, each a texture
  * for the `paint` material (the first is the car's own).
@@ -74,8 +75,11 @@ export interface CarTemplate {
   wheel: THREE.Object3D | null;
   /** On the wheel, not rolling with it. */
   caliper: THREE.Object3D | null;
+  /** Where its wheels go on its body as drawn (grown: modelScale.ts), their radius. */
   spots: WheelSpots | null;
-  /** Its left headlight's glow (file space: HEAD_GLOW), if listed. */
+  /** The radius of `wheel` itself (the file's, not grown: what a wheel's drawn size is scaled from). */
+  wheelR: number | null;
+  /** Its left headlight's glow (HEAD_GLOW, on the body as drawn), if listed. */
   headGlow: THREE.Vector3 | null;
   /** Paint jobs by name, in the file's order (the first is the car's own). */
   liveries: Map<string, THREE.Texture>;
@@ -134,16 +138,31 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
         if (wheel) addDiscSlots(wheel); // (the wheels with a brake disc: the cars')
         const caliper = gltf.scene.getObjectByName('caliper') ?? null;
         caliper?.removeFromParent();
-        const spots = wheel && 'r' in wheel.userData ? (wheel.userData as WheelSpots) : null;
+        const fileSpots = wheel && 'r' in wheel.userData ? (wheel.userData as WheelSpots) : null;
+        // Drawn bigger than it was made (modelScale.ts): every part grown about its ground, its wheels' places too.
+        const s = modelScale(style);
+        for (const part of gltf.scene.children) grow(part, s);
+        const spots = fileSpots && { x: fileSpots.x * s, front: fileSpots.front * s, rear: fileSpots.rear * s, r: fileSpots.r * s };
         const glow = HEAD_GLOW[style as ModelName];
-        const headGlow = glow ? new THREE.Vector3(...glow) : null;
-        templates.set(style as ModelName, { body: gltf.scene, wheel, caliper, spots, headGlow, ...liveries });
+        const headGlow = glow ? grown(new THREE.Vector3(...glow), s) : null;
+        templates.set(style as ModelName, { body: gltf.scene, wheel, caliper, spots, wheelR: fileSpots?.r ?? null, headGlow, ...liveries });
       } catch (e) {
         console.warn(`car model ${file} not loaded, using the built-in shape`, e);
       }
       onProgress?.(++done, total); // (the loading screen's bar: a model in, or given up on)
     }),
   );
+}
+
+/** A point in a file's space (`v`, set) where it is once the file is grown `s` times about its ground. */
+function grown(v: THREE.Vector3, s: number): THREE.Vector3 {
+  return v.set(v.x * s, FILE_GROUND + (v.y - FILE_GROUND) * s, v.z * s);
+}
+
+/** One of a file's parts (the scene's child) grown `s` times about the file's ground. */
+function grow(part: THREE.Object3D, s: number): void {
+  grown(part.position, s);
+  part.scale.multiplyScalar(s);
 }
 
 /** The paint jobs in `dir` (none if it has no liveries.json): their textures by name, and what they are. */

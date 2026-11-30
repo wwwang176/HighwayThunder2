@@ -5,6 +5,10 @@ import { MUSCLE_CAR_TRACKER } from './muscleCarTracker';
 import { MUSCLE_CAR_MOUNTAIN_NET } from './muscleCarMountainNet';
 import { MUSCLE_CAR_DRIFT_NET } from './muscleCarDriftNet';
 import { MUSCLE_CAR_COLLIDER } from './muscleCarCollider';
+import { FILE_GROUND, MODEL_SCALE, scaleHull } from '../modelScale';
+
+/** Its model drawn bigger than made (modelScale.ts): its sizes below the file's times this. */
+const S = MODEL_SCALE.muscle;
 
 /**
  * The muscle car: the hardest pull off the line (big torque - the nose comes up
@@ -18,7 +22,7 @@ export const MUSCLE_CAR: CarSpec = {
   id: 'muscle-car',
   color: 0xf2780c, // the concept's orange (docs/art/muscle-car): the dark paint was lost at night
   style: 'muscle',
-  collider: MUSCLE_CAR_COLLIDER, // its model's body up to the hood (and deck), and its cabin
+  collider: scaleHull(MUSCLE_CAR_COLLIDER, S, FILE_GROUND), // its model's body up to the hood (and deck), and its cabin
   // Tuned at 1450 kg; it drives at 1800, a real muscle car's weight, every force as much heavier (withMass): the same.
   params: withMass({
     ...SUPERCAR_TUNE,
@@ -51,7 +55,7 @@ export const MUSCLE_CAR: CarSpec = {
     // (No rollover, also with the rubber band's +25 % grip: training/cornering.train.ts.)
     mass: 1450,
     comY: -0.1, // higher than the supercar's: more weight onto the rear tyres off the line (traction, nose up)
-    comFwd: 0.127, // the big engine up front: 55 % of the weight on the front tyres (0.05 x the 2.54 m wheelbase)
+    comFwd: 0.127 * S, // the big engine up front: 55 % of the weight on the front tyres (0.05 x the wheelbase)
     power: 598_500, // 743 kW at 1800 kg (520_000 before: 646 kW)
     engineTorque: 990, // 900 before
     maxSpeed: 72, // ~260 km/h
@@ -81,11 +85,12 @@ export const MUSCLE_CAR: CarSpec = {
     // supercar 13.4 / 11.6), now 10.8 / 7.1 - still the slowest to turn. Launches and power slides as they were.
     lsdTurnFree: 1,
     escGain: 1_500, // 0: it spins whenever the throttle goes down in a turn
-    // Its model's (public/models/muscle-car.glb, tools/models/muscle_car.py): the wheels in its arches, its body.
-    wheelRadius: 0.324,
-    wheelbase: 2.54,
-    width: 1.99,
-    length: 4.52,
+    // Its model's (public/models/muscle-car.glb, tools/models/muscle_car.py; drawn bigger: 4.85 m): the wheels in its
+    // arches, its body.
+    wheelRadius: 0.324 * S,
+    wheelbase: 2.54 * S,
+    width: 1.99 * S,
+    length: 4.52 * S,
   }, 1800),
   // training/measureCar.train.ts (the 0 km/h point is the 50 one: from standstill it measures the throttle ramp).
   ai: {

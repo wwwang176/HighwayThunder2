@@ -20,6 +20,7 @@ import type { BodyInstances } from '../render/bodyInstances';
 import { TireParams } from './tireModel';
 import { ChassisWheel, makeWheel, TyreChassis } from './tyreChassis';
 import { BRAKE_HEAT, discGlow, discHeatStep } from './brakeHeat';
+import { FILE_GROUND, modelScale, tyreGrowth } from './modelScale';
 
 /** How to build a PlayerCar (the player's, a rival's, or a training ghost). */
 export interface PlayerCarOptions {
@@ -110,7 +111,7 @@ export function quatFromYaw(yaw: number): { x: number; y: number; z: number; w: 
   return { x: 0, y: Math.sin(-yaw / 2), z: 0, w: Math.cos(-yaw / 2) };
 }
 
-/** A car's inertia (kg·m²) about its own axes: a box its length and width, 0.8 m high. */
+/** A car's inertia (kg繚m簡) about its own axes: a box its length and width, 0.8 m high. */
 function inertiaOf(p: CarParams): { x: number; y: number; z: number } {
   return {
     x: (p.mass / 12) * (0.8 * 0.8 + p.length * p.length),
@@ -135,7 +136,8 @@ type WheelState = ChassisWheel;
 
 /**
  * The hood camera on each body (its own terms, m: up from its middle, along it - the nose -z): over the back of its
- * hood (36 % of its length back from the nose), 0.3 m above the hood there - measured on the models.
+ * hood (36 % of its length back from the nose), 0.3 m above the hood there - measured on the model files (as made: a
+ * body drawn bigger, its eye moved with it - modelScale.ts).
  */
 const HOOD_EYE: Record<CarStyle, [y: number, z: number]> = {
   super: [0.6, -0.65], // (0.15 m over its hood: its short sloping hood seen at all)
@@ -161,7 +163,11 @@ export class PlayerCar {
   private held = false;
   private readonly backfire = new Backfire();
   private readonly visuals: ReturnType<typeof buildWheel>[] = [];
-  /** Its brake discs' temperatures (°C; the wheels' order: FL, FR, RL, RR). */
+  /** Its suspension's hard points' height (chassis space: CONNECTION_Y, up as much as its tyres grew - modelScale.ts). */
+  private readonly hardY: number;
+  /** Its wheels drawn this much farther out than they are (its body drawn bigger than its file: modelScale.ts). */
+  private readonly drawnScale: number;
+  /** Its brake discs' temperatures (簞C; the wheels' order: FL, FR, RL, RR). */
   readonly discTemp = [BRAKE_HEAT.ambient, BRAKE_HEAT.ambient, BRAKE_HEAT.ambient, BRAKE_HEAT.ambient];
   /**
    * For show (the race's intro, game/intro): drawn this far ahead of where it is (m; behind: < 0), its wheels
@@ -254,7 +260,7 @@ export class PlayerCar {
   worldYaw = 0;
   vLong = 0;
   vLat = 0;
-  /** Its acceleration (m/s²) along its nose and across it (+ toward its right, +d), over the last ~ACCEL_SMOOTH s. */
+  /** Its acceleration (m/s簡) along its nose and across it (+ toward its right, +d), over the last ~ACCEL_SMOOTH s. */
   aLong = 0;
   aLat = 0;
   private lastVx = NaN;
@@ -316,7 +322,11 @@ export class PlayerCar {
       });
     }
 
-    // Wheels: 0 FL, 1 FR, 2 RL, 3 RR.
+    // Wheels: 0 FL, 1 FR, 2 RL, 3 RR. A body drawn bigger than its file (modelScale.ts): its hard points up as much
+    // as its tyres grew (the body as high off the road, its centre of mass too), its wheels drawn as far out as its
+    // arches went (HALF_TRACK, what it drives on, as it was: its weight shifting in a turn the same).
+    this.hardY = CONNECTION_Y + tyreGrowth(spec.style, p.wheelRadius);
+    this.drawnScale = modelScale(spec.style);
     const wheels: WheelState[] = [];
     for (const [x, z] of [
       [-HALF_TRACK, -p.wheelbase / 2],
@@ -328,7 +338,7 @@ export class PlayerCar {
         makeWheel(
           // Each spring as stiff as its corner is heavy (springK at a quarter of the weight; set each step,
           // prePhysics): the car sits level.
-          { x, z, connY: CONNECTION_Y, r: p.wheelRadius, front: z < 0, springK: p.springK, bump: p.damperBump, rebound: p.damperRebound, mEff: wheelLoad(p, z < 0) * 0.9, gripScale: 1 },
+          { x, z, connY: this.hardY, r: p.wheelRadius, front: z < 0, springK: p.springK, bump: p.damperBump, rebound: p.damperRebound, mEff: wheelLoad(p, z < 0) * 0.9, gripScale: 1 },
           p.suspensionRest - 0.09,
         ),
       );
@@ -361,7 +371,9 @@ export class PlayerCar {
     }
     this.setHighBeam(false);
     this.mesh = model.root;
-    this.hoodEye.set(0, ...HOOD_EYE[spec.style]);
+    const [eyeY, eyeZ] = HOOD_EYE[spec.style];
+    // (measured on the files: where it is on the body as drawn)
+    this.hoodEye.set(0, FILE_GROUND + (eyeY - FILE_GROUND) * this.drawnScale, eyeZ * this.drawnScale);
     this.lights = model.lights;
     const tips = (model.root.userData.exhausts ?? []) as THREE.Vector3[];
     if (tips.length) this.flames = new ExhaustFlames(this.mesh, tips);
@@ -476,7 +488,7 @@ export class PlayerCar {
   }
   private bodyFrictionNow = BODY_FRICTION.upright;
 
-  /** Driver input → wheel torques → tyre forces, plus suspension and aero. Call before world.step. */
+  /** Driver input ??wheel torques ??tyre forces, plus suspension and aero. Call before world.step. */
   prePhysics(input: DriveInput, dt: number): void {
     const p = this.params;
     this.readBack();
@@ -514,7 +526,7 @@ export class PlayerCar {
     // sets, at any slide - the stability control can't, full lock asks for the spin: the wheel let go straight on,
     // slowly; held into the turn, more, slowly. From the slide it starts at; on the handbrake too - its swing as quick
     // as the angle held grows (the player's: let be, the locked rear turned the car round at once). The spring all of it
-    // from any slide, at speed (the player's: as it drifted, it turned quick at 1-6° before the spring took hold).
+    // from any slide, at speed (the player's: as it drifted, it turned quick at 1-6簞 before the spring took hold).
     const atSpeed = assist ? driftSpeed(this.vLong, assist) : 0;
     const arcade = this.arcadeDrift ? assist?.arcade : undefined;
     if (assist && arcade) {
@@ -801,7 +813,7 @@ export class PlayerCar {
   }
 
   /**
-   * A braking load for show (call before each physics step): what braking at `decel` m/s² does to the body -
+   * A braking load for show (call before each physics step): what braking at `decel` m/s簡 does to the body -
    * the grip at the road behind its centre of mass pitching it nose down (mass x decel x the centre's height) - as
    * a torque on its own springs, while it stands held (the intro's cars, drawn arriving: they dive and come back
    * on their own suspension, as tuned).
@@ -934,7 +946,7 @@ export class PlayerCar {
     }
     this.wheels.forEach((w, i) => {
       const v = this.visuals[i];
-      v.steer.position.set(w.x, CONNECTION_Y - w.susp, w.z);
+      v.steer.position.set(w.x * this.drawnScale, this.hardY - w.susp, w.z);
       v.steer.rotation.y = pose && i < 2 ? pose.steer : -w.steer;
       v.spin.rotation.x = w.spin + roll;
     });

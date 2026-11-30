@@ -425,7 +425,7 @@ export function mergeStillParts(model: VehicleModel): void {
 /** The file's wheel at radius `r`, its rim facing out (left wheels turned round). */
 function templateWheel(t: CarTemplate, r: number, left: boolean): THREE.Object3D {
   const w = t.wheel!.clone(true);
-  w.scale.setScalar(r / (t.spots ?? MODEL_WHEELS).r);
+  w.scale.setScalar(r / (t.wheelR ?? MODEL_WHEELS.r));
   w.rotation.set(0, left ? Math.PI : 0, 0);
   w.traverse((o) => void ((o as THREE.Mesh).isMesh && (o.castShadow = true)));
   return w;
@@ -435,7 +435,7 @@ function templateWheel(t: CarTemplate, r: number, left: boolean): THREE.Object3D
 function templateCaliper(t: CarTemplate, r: number, left: boolean): THREE.Object3D | null {
   if (!t.caliper) return null;
   const c = t.caliper.clone(true);
-  const k = r / (t.spots ?? MODEL_WHEELS).r;
+  const k = r / (t.wheelR ?? MODEL_WHEELS.r);
   c.scale.set(left ? -k : k, k, k);
   return c;
 }

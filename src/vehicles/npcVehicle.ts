@@ -29,6 +29,7 @@ import type { BodyInstances } from '../render/bodyInstances';
 import { BRAKE_ON, FlareSpot } from './models';
 import { ChassisWheel, makeWheel, TyreChassis } from './tyreChassis';
 import { SEDAN_COLLIDER } from './sedanCollider';
+import { MODEL_SCALE, scaleHull } from './modelScale';
 import type { TireParams } from './tireModel';
 
 // Container geometry (see config: total 16.94 m).
@@ -44,8 +45,11 @@ const TRAILER_TAIL_START = -KINGPIN_FROM_TRAILER_CENTER + 3.0;
 
 // The traffic's models (public/models/sedan.glb, truck.glb), measured off the files: where the file's origin
 // (midway between its axles) sits along the physics box (centred on the body, nose to tail), its axles
-// either side of it, the wheels' x, radius and width (tyres 185/60 R15, 275/80 R22.5).
-const SEDAN = { z: -0.078, axle: 1.224, x: 0.74, r: 0.301, width: 0.18 };
+// either side of it, the wheels' x, radius and width (tyres 185/60 R15, 275/80 R22.5). The sedan drawn bigger than
+// made (modelScale.ts): its file's times its scale, its collider too.
+const SEDAN_S = MODEL_SCALE.sedan;
+const SEDAN = { z: -0.078 * SEDAN_S, axle: 1.224 * SEDAN_S, x: 0.74 * SEDAN_S, r: 0.301 * SEDAN_S, width: 0.18 * SEDAN_S };
+const SEDAN_HULL = scaleHull(SEDAN_COLLIDER, SEDAN_S, 0); // (about its box's middle: the box grown with it)
 // Engine up front: 68 % of the weight on the front tyres - its centre of mass past the roof's front edge, so rolled
 // onto its back it tips onto its hood (at 60 % it lay on its roof).
 const SEDAN_FRONT_SHARE = 0.68;
@@ -278,7 +282,7 @@ function partSpecs(kind: VehicleKind, sp: Agent['spec']): PartSpec[] {
         axles: [m.z - m.axle, m.z + m.axle], steerAxles: 1, driven: [false, true],
         wheelR: m.r, wheelW: m.width, halfTrack: m.x, rest: 0.3, frictionSlip: 2.2,
         comZ: m.z - (SEDAN_FRONT_SHARE - 0.5) * 2 * m.axle,
-        hull: SEDAN_COLLIDER,
+        hull: SEDAN_HULL,
       },
     ];
   }

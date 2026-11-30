@@ -13,7 +13,7 @@ const CLEARANCE = 12;
 const STEP = 5;
 const MAX_BACK = 300;
 const BRAKE = 6; // m/s^2 assumed for whoever has to slow down
-const PLAYER_HALF_LEN = 2.2;
+const PLAYER_HALF_LEN = 2.45; // (the longest car's half: the muscle car's, 4.85 m)
 
 /** Space needed between the reset car and a blocker, given their speeds. */
 function needed(b: Blocker, s: number, resetSpeed: number): number {
