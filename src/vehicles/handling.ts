@@ -498,6 +498,8 @@ export interface AiDrift {
   hbPulse?: number;
   /** Aimed at the bend's exit: the slide it holds this much more (rad) a rad/s it turns short of it (drift.aimSlide; 0: not). */
   aimSlide?: number;
+  /** Its own of MOUNTAIN_DRIVER.drift's knobs (hugging the inside: each car's as searched). */
+  knobs?: Record<string, number>;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { selfStateOf } from '../src/ai/driver';
-import { hairpinRuns, MOUNTAIN_DRIVER, MountainDriver } from '../src/ai/mountainDriver';
+import { hairpinRuns, insideClearance, MOUNTAIN_DRIVER, MountainDriver } from '../src/ai/mountainDriver';
 import { MountainPlannerDriver } from '../src/ai/mountainPlannerDriver';
 import { aimDump } from './aimDump';
 import { mulberry32 } from '../src/ai/rng';
@@ -41,6 +41,8 @@ const SOLO = !!process.env.SOLO;
 const SOLO_CARS = process.env.SOLO_CARS?.split(',');
 /** NET=0: the planner drivers without their cars' trained networks (the driver's own control). */
 const NO_NET = process.env.NET === '0';
+/** DRIFTNET=0: without their cars' drift networks (the driver's own drift; hugging the inside, off anyway). */
+const NO_DRIFT_NET = process.env.DRIFTNET === '0';
 const SOLO_BACK = 0.3;
 /** STALL=1: the player's car held standing (full brake) the first STALL_S s - a player stalling on the grid. */
 const STALL = !!process.env.STALL;
@@ -131,6 +133,11 @@ interface CarStats {
   /** Contacts with other cars (steps). */
   cars: number;
   pins: PinStat[];
+  /** Wall steps in or just out of a hairpin: on its inside, its outside. */
+  wallsIn: number;
+  wallsOut: number;
+  /** Drifting through a hairpin, every step: its body's corner nearest the inside from the edge (m; insideClearance). */
+  clr: number[];
 }
 
 const DRIFT_ON = (20 * Math.PI) / 180;
@@ -212,6 +219,7 @@ function race(seed: number, playerSpec: CarSpec = STREET_RACER, alone = false): 
   const setupAi = mountainAi(playerSpec.ai, mountainSetupOf(playerSpec.id));
   playerAi.setRoad(road, SETUP ? (TUNE_AI ? tunedMountainAi(setupAi, playerSpec.id, tuning) : setupAi) : playerSpec.ai);
   if (NO_NET && playerAi instanceof MountainPlannerDriver) playerAi.net = null;
+  if (NO_DRIFT_NET && playerAi instanceof MountainPlannerDriver) playerAi.driftNet = null;
   const lineMs = performance.now() - t0;
   const rivals = new Rivals<Driver>(physics, null, () => null, alone ? [] : RIVAL_CARS, {
     makeDriver,
@@ -226,9 +234,10 @@ function race(seed: number, playerSpec: CarSpec = STREET_RACER, alone = false): 
   for (const r of rivals.list) {
     r.driver.budget = BUDGET;
     if (NO_NET && r.driver instanceof MountainPlannerDriver) r.driver.net = null;
+    if (NO_DRIFT_NET && r.driver instanceof MountainPlannerDriver) r.driver.driftNet = null;
   }
   rivals.place();
-  const stats: CarStats[] = Array.from({ length: 4 }, () => ({ time: null, s: 0, walls: 0, lineWalls: 0, resets: 0, under: 0, drifts: 0, sliding: false, most: 0, cars: 0, pins: runs.map(() => ({ slides: 0, on: false, most: 0, walls: 0, inMin: 99, outMin: 99, sum: 0, n: 0, early: 0 })) }));
+  const stats: CarStats[] = Array.from({ length: 4 }, () => ({ time: null, s: 0, walls: 0, lineWalls: 0, resets: 0, under: 0, drifts: 0, sliding: false, most: 0, cars: 0, pins: runs.map(() => ({ slides: 0, on: false, most: 0, walls: 0, inMin: 99, outMin: 99, sum: 0, n: 0, early: 0 })), wallsIn: 0, wallsOut: 0, clr: [] }));
   let time = 0;
   let nan = false;
   const dumpIt = !!JSON_OUT && seed < FIRST + JSON_SEEDS;
@@ -288,6 +297,8 @@ function race(seed: number, playerSpec: CarSpec = STREET_RACER, alone = false): 
         if (pi >= 0) stats[k].pins[pi].walls++;
         // (side: of the hairpin it is in or just out of - inside, its turn's way)
         const side = pi < 0 ? '-' : runs[pi].dir * car.d > 0 ? 'in' : 'out';
+        if (side === 'in') stats[k].wallsIn++;
+        else if (side === 'out') stats[k].wallsOut++;
         if (TRACE && k === 0 && (TRACE_ALL || (pi >= 0 && side === 'in' && car.s - runs[pi].to > 0 && car.s - runs[pi].to < 80)) && time - lastTrace > 2) {
           lastTrace = time;
           log.push(`  TRACE seed ${seed} pin ${pi} dir ${pi >= 0 ? runs[pi].dir : 0} (+: d of its inside) hit t ${time.toFixed(1)} past ${pi >= 0 ? (car.s - runs[pi].to).toFixed(0) : '-'} m k ${road.curvature(car.s).toFixed(3)} side ${side}`);
@@ -406,6 +417,7 @@ function race(seed: number, playerSpec: CarSpec = STREET_RACER, alone = false): 
         if (car.s >= h.from && car.s <= h.to) {
           ps.sum += a;
           ps.n++;
+          if (coreOf(k === 0 ? playerAi : rivals.list[k - 1].driver).inDrift()) st.clr.push(insideClearance(road, car.s, car.d, car.yaw, car.length / 2, car.width / 2, dir));
           if (car.s <= h.from + (h.to - h.from) / 3) ps.early = Math.max(ps.early, a);
         }
         if (!ps.on && a > (15 * Math.PI) / 180) {
@@ -485,6 +497,8 @@ it.runIf(SOLO)('mountain solo runs: each car alone, off its path, walls, time', 
     const lossN = [0, 0, 0, 0];
     let stops = 0;
     const bounce = { n: 0, sum: 0, sq: 0, air: 0, light: 0 };
+    const side = { in: 0, out: 0 };
+    const clr: number[] = [];
     for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
       const r = race(seed, spec, true);
       for (const k of ['n', 'sum', 'sq', 'air', 'light'] as const) bounce[k] += r.bounce[k];
@@ -505,6 +519,9 @@ it.runIf(SOLO)('mountain solo runs: each car alone, off its path, walls, time', 
       }
       walls += c.walls;
       lineWalls += c.lineWalls;
+      side.in += c.wallsIn;
+      side.out += c.wallsOut;
+      for (const x of c.clr) clr.push(x);
       dev.push(...r.meet.dev);
       for (const ps of c.pins) {
         pinT.n++;
@@ -526,6 +543,9 @@ it.runIf(SOLO)('mountain solo runs: each car alone, off its path, walls, time', 
     // (its wall contacts by how hard: into the wall under 1, 1-3, 3-6, over 6 m/s; speed lost under 10, 10-30, 30-70,
     // over 70 %; stopped)
     out.push(`${spec.id} hits: vn ${vnN.join(' ')} | loss ${lossN.join(' ')} | stopped ${stops}`);
+    // (hairpins: wall steps on their inside and outside; drifting through them, its body's corner nearest the inside
+    // from the edge - quantiles, and the share of steps under 0.25 m)
+    out.push(`${spec.id} hug: walls in ${side.in} out ${side.out} (steps) | nose-in clr p10 ${quantile(clr, 0.1).toFixed(2)} p50 ${quantile(clr, 0.5).toFixed(2)} p90 ${quantile(clr, 0.9).toFixed(2)} m, under 0.25 m ${((100 * clr.filter((x) => x < 0.25).length) / Math.max(1, clr.length)).toFixed(1)} % (${clr.length} steps)`);
     // (over 100 km/h: its tyres' load over its weight - mean, its spread; the share of the time a wheel is off the
     // ground, its least-loaded wheel under 0.3 of its share)
     const lm = bounce.sum / Math.max(1, bounce.n);

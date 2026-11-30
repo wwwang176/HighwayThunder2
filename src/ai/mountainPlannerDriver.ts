@@ -4,7 +4,7 @@ import type { CarSpec } from '../vehicles/cars/types';
 import type { CarParams, DriveInput } from '../vehicles/handling';
 import type { Brain } from './brain';
 import type { RivalDriver } from './driver';
-import { MountainDriver } from './mountainDriver';
+import { MOUNTAIN_DRIVER, MountainDriver } from './mountainDriver';
 import { applyMountainNet, MOUNTAIN_NET_INPUTS, mountainNetFrom, mountainNetInputs } from './mountainNet';
 import { applyDriftNet, DRIFT_NET_INPUTS, driftNetFrom, driftNetInputs } from './mountainDriftNet';
 import { MOUNTAIN_PLAN, type MountainPlan, type PlanOther, planMountain } from './mountainPlanner';
@@ -185,9 +185,9 @@ export class MountainPlannerDriver implements RivalDriver {
     this.wasDrift = drifting;
     const own = this.inner.drive(self, others, p);
     const input = this.withNet(self, own);
-    // (round a hairpin after the kick: its drift network on top)
+    // (round a hairpin after the kick: its drift network on top - not hugging the inside: trained on the drift before it)
     const view = this.inner.driftView;
-    if (!this.driftNet || !view) return input;
+    if (!this.driftNet || !view || MOUNTAIN_DRIVER.drift.inside) return input;
     return applyDriftNet(this.driftNet, driftNetInputs(view, input, this.driftInputs), input, view.dir);
   }
 
