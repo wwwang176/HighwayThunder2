@@ -84,7 +84,7 @@ const TRUCK_WRECK_TIRE: TireParams = {
   slipFalloff: 18,
 };
 // Peak "trip" friction when dragged fully sideways (see SideTrip); tunable live in the panel.
-export const WRECK_TRIP = { car: 4, truck: 2.6 };
+export const WRECK_TRIP = { car: 3.5, truck: 2.6 };
 /** The ground's grip under a wreck's tyre (world x, z): the median's grass, across our road. */
 const wreckSurfaceGrip = (x: number, z: number) => {
   const d = OUR_FRAME.fromWorld(x, z).d;
