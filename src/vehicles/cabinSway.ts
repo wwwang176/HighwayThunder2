@@ -10,9 +10,9 @@ export const CABIN_SWAY = {
   /** Its damping (of critical): low, a cab rocks a time or two before it rests. */
   damping: 0.3,
   /** How far it settles nose down braking (degrees per m/s² of braking). */
-  perDecel: 0.3,
+  perDecel: 0.6, // (2026-12-01, user's call: twice the 0.3 first tried)
   /** Its most either way (degrees): a crash's jolt tips it to its stops, no further. */
-  most: 5,
+  most: 10,
   /** The most of a jolt it feels (m/s²): far past any brakes. */
   jolt: 15,
 };
