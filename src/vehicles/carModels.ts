@@ -61,6 +61,16 @@ const HEAD_GLOW: Partial<Record<ModelName, [number, number, number]>> = {
   cab: [-0.896, 0.294, -3.441],
 };
 
+/**
+ * A file whose cabin rocks on its chassis (vehicles/cabinSway.ts; drawn only): what of its body is cabin - above
+ * `above`, ahead of `ahead` (its back wall's just behind: the nose is -Z) -, and its front mounts, what it rocks about
+ * (`pivot`); in the file's space. Its lamps stay on the chassis (the cab's are in its bumper). Each triangle goes with
+ * its middle: its cut follows the mesh's, a few cm ragged.
+ */
+const CABIN: Partial<Record<ModelName, { above: number; ahead: number; pivot: [number, number, number] }>> = {
+  cab: { above: 0.56, ahead: -0.75, pivot: [0, 0.56, -2.5] },
+};
+
 /** Where a file car's wheels go (model space; nose toward -Z) and their radius. */
 export interface WheelSpots {
   x: number;
@@ -70,8 +80,11 @@ export interface WheelSpots {
 }
 
 export interface CarTemplate {
-  /** Everything but the wheel. */
+  /** Everything but the wheel (and the cabin, if it has one of its own). */
   body: THREE.Object3D;
+  /** Its cabin, rocking on the body (CABIN; its own scene, placed as the body's), if it has one; and its front mounts. */
+  cabin: THREE.Object3D | null;
+  cabinPivot: THREE.Vector3 | null;
   wheel: THREE.Object3D | null;
   /** On the wheel, not rolling with it. */
   caliper: THREE.Object3D | null;
@@ -139,14 +152,19 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
         const caliper = gltf.scene.getObjectByName('caliper') ?? null;
         caliper?.removeFromParent();
         const fileSpots = wheel && 'r' in wheel.userData ? (wheel.userData as WheelSpots) : null;
+        const cut = CABIN[style as ModelName];
+        const cabinPart = cut ? splitCabin(gltf.scene, cut) : null;
+        const cabin = cabinPart && new THREE.Group().add(cabinPart);
         // Drawn bigger than it was made (modelScale.ts): every part grown about its ground, its wheels' places too.
         const s = modelScale(style);
         for (const part of gltf.scene.children) grow(part, s);
+        if (cabinPart) grow(cabinPart, s);
+        const cabinPivot = cut ? grown(new THREE.Vector3(...cut.pivot), s) : null;
         const spots = fileSpots && { x: fileSpots.x * s, front: fileSpots.front * s, rear: fileSpots.rear * s, r: fileSpots.r * s };
         const glow = HEAD_GLOW[style as ModelName];
         // (in the file's space, as listed: it's put through the lamp's own matrix, which carries the growth)
         const headGlow = glow ? new THREE.Vector3(...glow) : null;
-        templates.set(style as ModelName, { body: gltf.scene, wheel, caliper, spots, wheelR: fileSpots?.r ?? null, headGlow, ...liveries });
+        templates.set(style as ModelName, { body: gltf.scene, cabin, cabinPivot, wheel, caliper, spots, wheelR: fileSpots?.r ?? null, headGlow, ...liveries });
       } catch (e) {
         console.warn(`car model ${file} not loaded, using the built-in shape`, e);
       }
@@ -164,6 +182,72 @@ function grown(v: THREE.Vector3, s: number): THREE.Vector3 {
 function grow(part: THREE.Object3D, s: number): void {
   grown(part.position, s);
   part.scale.multiplyScalar(s);
+}
+
+/**
+ * A file's cabin taken off its body (CABIN, in the file's space): the `body` node's every triangle whose middle is in
+ * the cabin moved into a copy of it (returned: the scene's child no more), the rest left. Null without a body.
+ */
+function splitCabin(scene: THREE.Object3D, cut: { above: number; ahead: number }): THREE.Object3D | null {
+  const body = scene.getObjectByName('body');
+  if (!body) return null;
+  scene.updateMatrixWorld(true);
+  const cabin = body.clone(true);
+  cabin.name = 'cabin';
+  const meshes = (o: THREE.Object3D) => {
+    const all: THREE.Mesh[] = [];
+    o.traverse((m) => (m as THREE.Mesh).isMesh && all.push(m as THREE.Mesh));
+    return all;
+  };
+  const theirs = meshes(cabin);
+  const mid = new THREE.Vector3();
+  const corner = new THREE.Vector3();
+  meshes(body).forEach((m, i) => {
+    const g = m.geometry;
+    const pos = g.getAttribute('position');
+    const index = g.getIndex();
+    const n = index ? index.count : pos.count;
+    const sides: number[][] = [[], []]; // (the body's, the cabin's)
+    for (let k = 0; k < n; k += 3) {
+      mid.set(0, 0, 0);
+      const tri = [0, 1, 2].map((j) => (index ? index.getX(k + j) : k + j));
+      for (const v of tri) mid.add(corner.fromBufferAttribute(pos, v).applyMatrix4(m.matrixWorld));
+      mid.divideScalar(3);
+      sides[mid.y > cut.above && mid.z < cut.ahead ? 1 : 0].push(...tri);
+    }
+    m.geometry = picked(g, sides[0]);
+    theirs[i].geometry = picked(g, sides[1]);
+  });
+  // (a part all on the one side: none on the other)
+  for (const m of [...meshes(body), ...theirs]) if (!m.geometry.getIndex()!.count) m.removeFromParent();
+  return cabin;
+}
+
+/** The triangles `corners` (vertex numbers, by threes) of `g`, as a geometry of their own (only their vertices). */
+function picked(g: THREE.BufferGeometry, corners: number[]): THREE.BufferGeometry {
+  const at = new Map<number, number>();
+  const order: number[] = [];
+  const index = corners.map((v) => {
+    let k = at.get(v);
+    if (k === undefined) {
+      k = order.length;
+      at.set(v, k);
+      order.push(v);
+    }
+    return k;
+  });
+  const out = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const size = a.itemSize;
+    const Arr = a.array.constructor as new (n: number) => THREE.TypedArray;
+    const arr = new Arr(order.length * size);
+    order.forEach((v, k) => {
+      for (let j = 0; j < size; j++) arr[k * size + j] = a.getComponent(v, j);
+    });
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size, a.normalized));
+  }
+  out.setIndex(index);
+  return out;
 }
 
 /** The paint jobs in `dir` (none if it has no liveries.json): their textures by name, and what they are. */

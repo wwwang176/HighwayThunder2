@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { GRASS_GRIP, MEDIAN_FAR_X, MEDIAN_NEAR_X, VEHICLE_SPECS, VehicleKind, type VehicleSpec } from '../config';
+import { GRASS_GRIP, MEDIAN_FAR_X, MEDIAN_NEAR_X, PHYSICS_DT, VEHICLE_SPECS, VehicleKind, type VehicleSpec } from '../config';
 import { G_PLAYER, G_STATIC, groups, NPC_LIVE_GROUPS, PhysicsWorld, WRECK_GROUPS } from '../physics/physicsWorld';
 import type { Agent, Obstacle } from '../traffic/trafficAI';
 import {
@@ -8,6 +8,7 @@ import {
   buildContainerCab,
   buildContainerTrailer,
   buildTrafficBody,
+  buildTrafficCabin,
   buildTruck,
   CAR_COLORS,
   CAR_LIVERIES,
@@ -31,6 +32,7 @@ import { ChassisWheel, makeWheel, TyreChassis } from './tyreChassis';
 import { SEDAN_COLLIDER } from './sedanCollider';
 import { MODEL_SCALE, scaleHull } from './modelScale';
 import type { TireParams } from './tireModel';
+import { CabinSway } from './cabinSway';
 
 // Container geometry (see config: total 16.94 m).
 const CAB_L = 6.29; // its model's (public/models/cab.glb)
@@ -82,7 +84,13 @@ const TRUCK_WRECK_TIRE: TireParams = {
   slipFalloff: 18,
 };
 // Peak "trip" friction when dragged fully sideways (see SideTrip); tunable live in the panel.
-export const WRECK_TRIP = { car: 3.5, truck: 2.6 };
+export const WRECK_TRIP = { car: 3.75, truck: 2.6 };
+/**
+ * A wreck's body against the road (on its roof, its side: sheet metal scraping the tarmac, ~0.3 to 0.5), and against
+ * whatever else it touches: the least of its and theirs (the road's 0.9, as it was averaged with the body's 0.6, had
+ * a rolling wreck catch and flip as on its tyres). Set as it is wrecked; tunable live in the panel.
+ */
+export const WRECK_BODY = { friction: 0.45 };
 /** The ground's grip under a wreck's tyre (world x, z): the median's grass, across our road. */
 const wreckSurfaceGrip = (x: number, z: number) => {
   const d = OUR_FRAME.fromWorld(x, z).d;
@@ -244,6 +252,23 @@ function vehicleModels(kind: VehicleKind, sp: VehicleSpec, i: number, color = 0)
 }
 
 /**
+ * The container cab's cabin in paint job `i` (its file's own, rocking on the cab: cabinSway.ts), and where it rocks
+ * about (the cab's model space); none before the file is loaded (or in the tests): the cab drawn whole then.
+ */
+function cabinOf(i: number): { ref: TrafficModelRef; pivot: THREE.Vector3 } | null {
+  const key = `cabin|${i}`;
+  let t = templates.get(key);
+  if (!t) {
+    const built = buildTrafficCabin('cab', CONTAINER_H, CAB_L, CAB.z, TRUCK_LIVERIES[i]);
+    if (!built) return null;
+    t = compactModel(built);
+    templates.set(key, t);
+  }
+  const [x, y, z] = t.root.userData.pivot as number[];
+  return { ref: { key, template: t.root }, pivot: new THREE.Vector3(x, y, z) };
+}
+
+/**
  * Every traffic model there is (each paint job's every part), and the traffic's wheel: to draw them all once
  * before the race (their shaders compiled, their textures sent), not as each first comes along.
  */
@@ -253,6 +278,10 @@ export function allTrafficModels(): TrafficModelRef[] {
   CAR_COLORS.forEach((_, i) => put(vehicleModels('car', VEHICLE_SPECS.car, i)));
   TRUCK_COLORS.forEach((_, i) => put(vehicleModels('truck', VEHICLE_SPECS.truck, i)));
   TRUCK_COLORS.forEach((_, i) => CONTAINER_COLORS.forEach((c) => put(vehicleModels('container', VEHICLE_SPECS.container, i, c))));
+  TRUCK_COLORS.forEach((_, i) => {
+    const cabin = cabinOf(i);
+    if (cabin) all.set(cabin.ref.key, cabin.ref);
+  });
   all.set(NPC_WHEEL, { key: NPC_WHEEL, template: npcWheel() });
   return [...all.values()];
 }
@@ -337,6 +366,12 @@ export class NpcVehicle {
   wreckTime = 0;
   private joint: RAPIER.ImpulseJoint | null = null;
   private readonly totalMass: number;
+  /** A container cab's cabin, drawn rocking on it (cabinOf), its rocking, its pitch the step before, where drawn. */
+  private readonly cabin: { ref: TrafficModelRef; pivot: THREE.Vector3; matrix: THREE.Matrix4 } | null = null;
+  private readonly sway = new CabinSway();
+  private swayWas = 0;
+  /** The cab's speed along its nose at the last step (m/s): how hard it slows, the next. */
+  private along = 0;
 
   constructor(
     private physics: PhysicsWorld,
@@ -351,7 +386,10 @@ export class NpcVehicle {
     let models: ReturnType<typeof model>[];
     if (agent.kind === 'container') {
       const color = pick(CONTAINER_COLORS, rng);
-      models = vehicleModels('container', sp, pickIndex(TRUCK_COLORS.length, rng), color);
+      const paint = pickIndex(TRUCK_COLORS.length, rng);
+      models = vehicleModels('container', sp, paint, color);
+      const cabin = cabinOf(paint);
+      if (cabin) this.cabin = { ...cabin, matrix: new THREE.Matrix4() };
     } else models = vehicleModels(agent.kind, sp, pickIndex((agent.kind === 'truck' ? TRUCK_COLORS : CAR_COLORS).length, rng));
     specs.forEach((s, i) => this.parts.push(this.makePart(s, models[i])));
     this.totalMass = specs.reduce((m, s) => m + s.mass, 0);
@@ -568,6 +606,7 @@ export class NpcVehicle {
     this.asleep = false;
     if (agent) agent.free = false;
     const v = agent?.v ?? 0;
+    this.along = v; // (going on as it was: its cabin not jolted)
     const at = this.parts[0].body.translation();
     const f = this.frame.forwardWorld(agent?.yaw ?? 0, agent?.s ?? this.frame.fromWorld(at.x, at.z).s);
     for (const p of this.parts) {
@@ -629,7 +668,11 @@ export class NpcVehicle {
     this.wrecked = true;
     this.wreckTime = 0;
     for (const p of this.parts) {
-      for (const c of p.colliders) c.setCollisionGroups(WRECK_GROUPS);
+      for (const c of p.colliders) {
+        c.setCollisionGroups(WRECK_GROUPS);
+        c.setFriction(WRECK_BODY.friction);
+        c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+      }
       setBrake(p.lights, true);
       this.switchToTyreModel(p);
     }
@@ -674,8 +717,11 @@ export class NpcVehicle {
       antiRoll: [],
       tire: this.kind === 'car' ? WRECK_TIRE : TRUCK_WRECK_TIRE,
       surfaceGrip: wreckSurfaceGrip,
-      // Sideways-sliding wrecks trip and roll (car tipping threshold ~2.0, trucks ~0.8).
-      sideTrip: { from: Math.PI / 6, to: Math.PI / 2, mu: this.kind === 'car' ? WRECK_TRIP.car : WRECK_TRIP.truck },
+      // Sideways-sliding wrecks trip and roll (car tipping threshold ~2.0, trucks ~0.8): a car's from 15° off its way
+      // (knocked sideways at speed, not only once spun round: 2026-11-30, user's call), a truck's from 30°.
+      sideTrip: this.kind === 'car'
+        ? { from: Math.PI / 12, to: Math.PI / 2, mu: WRECK_TRIP.car }
+        : { from: Math.PI / 6, to: Math.PI / 2, mu: WRECK_TRIP.truck },
     });
   }
 
@@ -717,6 +763,22 @@ export class NpcVehicle {
         p.prevQuat.copy(p.currQuat);
       }
     }
+    if (this.cabin) this.rock(snap);
+  }
+
+  /** Its cabin rocked on by this step's slowing (asleep: far from everyone, it settles; put down: level, still). */
+  private rock(snap: boolean): void {
+    this.swayWas = this.sway.pitch;
+    const b = this.parts[0].body;
+    const v = b.linvel();
+    const f = forwardOf(b.rotation());
+    const along = v.x * f.x + v.z * f.z;
+    if (snap) {
+      this.sway.reset();
+      this.swayWas = 0;
+    } else if (this.asleep) this.sway.update(PHYSICS_DT, 0);
+    else this.sway.update(PHYSICS_DT, (along - this.along) / PHYSICS_DT);
+    if (!this.asleep) this.along = along;
   }
 
   /** Interpolated body pose; light flares. */
@@ -726,6 +788,13 @@ export class NpcVehicle {
       p.mesh.quaternion.slerpQuaternions(p.prevQuat, p.currQuat, alpha);
       p.mesh.updateMatrix();
       emitFlares(p.mesh, p.lights, flares);
+    }
+    if (this.cabin) {
+      // On its cab, turned about its front mounts (nose down: about -x).
+      const { pivot, matrix } = this.cabin;
+      const pitch = this.swayWas + (this.sway.pitch - this.swayWas) * alpha;
+      matrix.copy(this.parts[0].mesh.matrix).multiply(TMP_M.makeTranslation(pivot.x, pivot.y, pivot.z));
+      matrix.multiply(TMP_M.makeRotationX(-pitch)).multiply(TMP_M.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
     }
   }
 
@@ -738,6 +807,8 @@ export class NpcVehicle {
     for (const p of this.parts) {
       const shown = bodies.add(p.model.key, p.model.template, p.mesh.matrix, p.lights);
       if (!shown) continue;
+      // (its cabin: drawn as its cab is, in about its bounds)
+      if (this.cabin && p === this.parts[0]) bodies.add(this.cabin.ref.key, this.cabin.ref.template, this.cabin.matrix, NO_LAMPS, shown);
       for (let i = 0; i < p.wheels.length; i++) {
         const w = p.wheels[i];
         const cw = p.chassis?.wheels[i];

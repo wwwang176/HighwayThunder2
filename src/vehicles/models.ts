@@ -282,10 +282,25 @@ export function buildTrafficBody(name: TrafficModel, h: number, l: number, z: nu
 }
 
 /**
+ * Its file's cabin (the container cab's: carModels' CABIN), in the paint job `livery`, placed as buildTrafficBody's
+ * body is (drawn on it, rocking: vehicles/cabinSway.ts); where it rocks about, root space, in `root.userData.pivot`
+ * ([x, y, z]). Undefined for a file without one (or not loaded).
+ */
+export function buildTrafficCabin(name: TrafficModel, h: number, l: number, z: number, livery?: string): VehicleModel | undefined {
+  const t = carTemplate(name);
+  if (!t?.cabin || !t.cabinPivot) return undefined;
+  const m = fromTemplate(t, h, l, 0, false, false, livery, z, false, t.cabin);
+  const p = t.cabinPivot;
+  m.root.userData.pivot = [p.x, p.y - h / 2 + MODEL_GROUND, p.z + z];
+  return m;
+}
+
+/**
  * A car body made in Blender: painted (its paint job `livery`, its own by
  * default; or `color`), its named lamps wired up like addLights' (glow
  * materials, indicators off, brake lights, flare spots - none on a light bar
- * unless `barFlares` -, the NPC-style beam). Its origin `z` along the box.
+ * unless `barFlares` -, the NPC-style beam). Its origin `z` along the box. `part`: which of the file's scenes (its
+ * cabin: buildTrafficCabin).
  */
 function fromTemplate(
   t: CarTemplate,
@@ -297,11 +312,12 @@ function fromTemplate(
   livery?: string,
   z = 0,
   barFlares = false,
+  part: THREE.Object3D = t.body,
 ): VehicleModel {
   const root = new THREE.Group();
   const lights: VehicleLights = { left: [], right: [], brake: [], third: [] };
   const g = -h / 2;
-  const body = t.body.clone(true);
+  const body = part.clone(true);
   body.position.set(0, g + MODEL_GROUND, z);
   root.add(body);
   const painted: THREE.Mesh[] = [];
