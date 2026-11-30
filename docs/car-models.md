@@ -152,4 +152,5 @@ blender -b --factory-startup -P tools/models/<car>.py -- --out public/models/<ca
    - `wheel_face`：輪胎外側面的位置，通常是生成輪胎的外側（`tyres` 的最後一個值附近）。
 5. 跑腳本 → 看預覽（含輪拱：透過輪子不該看到車漆色）→ 修 → commit（`tools/models/`、`public/models/<car>.glb`、`public/models/<car>/`、碰撞檔）
 6. 遊戲端：`src/vehicles/carModels.ts` 的 `FILES` 加一行；`CarSpec` 填模型的尺寸（`width`、`length`、`wheelbase`＝前後輪距離、`wheelRadius`＝輪胎規格的半徑）和 `collider`。車身背面變深黑、卡鉗掛在轉向那層，都是自動的。再依 `docs/ai-car-tuning.md` 調物理、訓練 AI。
+   - 模型做好後如果嫌大小不對，不用重做：在 `src/vehicles/modelScale.ts` 的 `MODEL_SCALE` 給它一個倍數。載入時整台以地面為基準等比例放大（輪子位置、頭燈光暈也跟著放大）；`CarSpec` 的尺寸寫成「檔案的數字 × 倍數」，碰撞外形用 `scaleHull` 放大。物理上懸吊連接點跟著輪胎變大往上移、輪子畫在放大後的輪拱裡，抓地力、齒比（每檔極速）、馬力、重量都不用動，開起來一樣。2026-11-30 起超跑、肌肉車、JDM、路人轎車都是這樣放大的。
 7. 在遊戲車庫截圖確認（夜景很暗，看細節時暫時補一盞燈）。

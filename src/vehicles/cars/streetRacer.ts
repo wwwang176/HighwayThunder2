@@ -4,25 +4,29 @@ import { STREET_RACER_MOUNTAIN_NET } from './streetRacerMountainNet';
 import { STREET_RACER_DRIFT_NET } from './streetRacerDriftNet';
 import { SUPERCAR_COLLIDER } from './supercarCollider';
 import { withMass } from './mass';
+import { FILE_GROUND, MODEL_SCALE, scaleHull } from '../modelScale';
+
+/** Its model drawn bigger than made (modelScale.ts): its sizes below the file's times this. */
+const S = MODEL_SCALE.super;
 
 /** The supercar as tuned, at 1300 kg (it drives at 1500: STREET_RACER). */
 const SUPERCAR: CarSpec = {
   id: 'street-racer',
   color: 0xd62828,
   style: 'super',
-  collider: SUPERCAR_COLLIDER, // its model's body up to the hood (and the wing at the tail), and its cabin
+  collider: scaleHull(SUPERCAR_COLLIDER, S, FILE_GROUND), // its model's body up to the hood (and the wing at the tail), and its cabin
   params: {
     mass: 1300,
     comY: -0.25, // centre of mass 0.3 m up: at 0.5 m it rolled over turning hard at 280 km/h
-    comFwd: -0.2, // mid-engined (behind the cabin): 42 % of the weight on the front tyres, 58 % on the rear (0.08 x the 2.5 m wheelbase)
+    comFwd: -0.2 * S, // mid-engined (behind the cabin): 42 % of the weight on the front tyres, 58 % on the rear (0.08 x the wheelbase)
     power: 435_000, // 1.5x (was 290 kW): a street racer, not a road car
     engineTorque: 600,
     redline: 7500,
     idleRpm: 900,
     driveEfficiency: 0.9,
-    wheelRadius: 0.33, // its model's tyres: 305/25 R20
-    width: 2.0, // its model's size
-    length: 4.5,
+    wheelRadius: 0.33 * S, // its model's tyres (made 305/25 R20)
+    width: 2.0 * S, // its model's size (4.80 m: an Aventador's)
+    length: 4.5 * S,
     maxSpeed: 83.3,
     reverseMax: 8,
     reverseForce: 4_000,
@@ -34,7 +38,7 @@ const SUPERCAR: CarSpec = {
     frontBrakeApart: true,
     dragK: 0.4,
     downforceK: 0.4, // the real part (presses the springs); most of the aero grip is aeroGrip
-    wheelbase: 2.5, // its model's
+    wheelbase: 2.5 * S, // its model's
     maxSteer: 0.55,
     steerRise: 6,
     steerFall: 9,

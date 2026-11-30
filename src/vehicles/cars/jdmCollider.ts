@@ -2,12 +2,17 @@
 // the ground 0.55 m below -, the nose toward -z). Kept by hand (the model hardly changes): change a point,
 // then see it over the car in tools/models/jdm.py's preview (collider-*.png).
 export const JDM_COLLIDER: number[][] = [
-  // The body: from the underside up to the hood (and the deck), nose to tail.
+  // The body: from the underside up to the hood (and the deck), the bumper's face to the boot's (the chin lip, the
+  // diffuser and the wing out past them: 2026-11-30, user's call), its nose's corners cut as its bumper's.
   [
-    -0.891, -0.296, -2.109, // left, the nose, underside
-    -0.891, 0.096, -2.109, // left, the nose, top
-    0.891, -0.296, -2.109, // right, the nose, underside
-    0.891, 0.096, -2.109, // right, the nose, top
+    -0.72, -0.28, -2.015, // left, the bumper's face, underside
+    -0.72, -0.04, -2.015, // left, the bumper's face, top
+    0.72, -0.28, -2.015, // right, the bumper's face, underside
+    0.72, -0.04, -2.015, // right, the bumper's face, top
+    -0.885, -0.31, -1.96, // left, the bumper's corner, underside
+    -0.885, 0.05, -1.96, // left, the bumper's corner, top
+    0.885, -0.31, -1.96, // right, the bumper's corner, underside
+    0.885, 0.05, -1.96, // right, the bumper's corner, top
     -0.891, -0.328, -1.929, // left, 80% of the way to the nose, underside
     -0.891, 0.128, -1.929, // left, 80% of the way to the nose, top
     0.891, -0.328, -1.929, // right, 80% of the way to the nose, underside
@@ -36,10 +41,10 @@ export const JDM_COLLIDER: number[][] = [
     -0.822, 0.729, 2.074, // left, 80% of the way to the tail, top
     0.822, -0.303, 2.074, // right, 80% of the way to the tail, underside
     0.822, 0.729, 2.074, // right, 80% of the way to the tail, top
-    -0.805, -0.265, 2.290, // left, the tail, underside
-    -0.805, 0.759, 2.290, // left, the tail, top
-    0.805, -0.265, 2.290, // right, the tail, underside
-    0.805, 0.759, 2.290, // right, the tail, top
+    -0.805, -0.27, 2.14, // left, the boot's face (its tail lamps), underside
+    -0.805, 0.745, 2.14, // left, the boot's face, top (the wing's)
+    0.805, -0.27, 2.14, // right, the boot's face, underside
+    0.805, 0.745, 2.14, // right, the boot's face, top
   ],
   // The cabin: the windscreen's foot, over the roof, down to the rear window's foot.
   [

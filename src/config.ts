@@ -1,3 +1,5 @@
+import { MODEL_SCALE } from './vehicles/modelScale';
+
 export const LANE_COUNT = 4;
 export const LANE_WIDTH = 3.75;
 export const ROAD_HALF_WIDTH = (LANE_COUNT * LANE_WIDTH) / 2; // 7.5
@@ -52,12 +54,13 @@ export interface VehicleSpec {
 }
 
 export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
-  // Car and truck: their models' bodies (public/models/sedan.glb, truck.glb), mirrors left out.
+  // Car and truck: their models' bodies (public/models/sedan.glb, truck.glb; the sedan drawn bigger than made, 4.40 m:
+  // vehicles/modelScale), mirrors left out.
   car: {
     kind: 'car',
-    length: 4.11,
-    width: 1.72,
-    height: 1.38,
+    length: 4.11 * MODEL_SCALE.sedan,
+    width: 1.72 * MODEL_SCALE.sedan,
+    height: 1.38 * MODEL_SCALE.sedan,
     mass: 1300,
     speedRange: [95 * KMH, 125 * KMH],
     laneChangeTime: 2.0,

@@ -31,9 +31,10 @@ describe('coursePlan from a standstill behind a standing car', () => {
 
   it('its points say how sharply it turns from each on (the rear axle\'s curvature): out to the left at the start', () => {
     const plan = coursePlan(ego, [ahead(3.5)], null);
-    const first = plan.points[0].turn ?? 0;
-    expect(Math.abs(first)).toBeGreaterThan(0.1); // (1/m: full lock is tan(maxSteer) / wheelbase, ~0.25)
-    expect(Math.abs(first)).toBeLessThanOrEqual(ego.turnMax! + 1e-9);
+    // (its first metre: its first point may be a step straight, 0.2 m, before it turns)
+    const first = Math.max(...plan.points.filter((q) => q.s < 1).map((q) => Math.abs(q.turn ?? 0)));
+    expect(first).toBeGreaterThan(0.1); // (1/m: full lock is tan(maxSteer) / wheelbase, ~0.25)
+    expect(first).toBeLessThanOrEqual(ego.turnMax! + 1e-9);
     expect(plan.points.every((q) => q.turn !== undefined)).toBe(true);
   });
 

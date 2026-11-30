@@ -5,6 +5,10 @@ import { JDM_TRACKER } from './jdmTracker';
 import { JDM_MOUNTAIN_NET } from './jdmMountainNet';
 import { JDM_DRIFT_NET } from './jdmDriftNet';
 import { JDM_COLLIDER } from './jdmCollider';
+import { FILE_GROUND, MODEL_SCALE, scaleHull } from '../modelScale';
+
+/** Its model drawn bigger than made (modelScale.ts): its sizes below the file's times this. */
+const S = MODEL_SCALE.jdm;
 
 /**
  * The tuned JDM car: the best in a corner - the most grip, the quickest and
@@ -16,7 +20,7 @@ export const JDM_CAR: CarSpec = {
   id: 'jdm',
   color: 0x3a8dde,
   style: 'jdm',
-  collider: JDM_COLLIDER, // its model's body up to the hood (sloping down to the nose; the wing at the tail), and its cabin
+  collider: scaleHull(JDM_COLLIDER, S, FILE_GROUND), // its model's body up to the hood (sloping down to the nose; the wing at the tail), and its cabin
   // Tuned at 1200 kg; it drives at 1400, a real tuned sedan's weight, every force as much heavier (withMass): the same.
   params: withMass({
     ...SUPERCAR_TUNE,
@@ -48,10 +52,10 @@ export const JDM_CAR: CarSpec = {
     // locking it all (all of it, steady steering 60-200 km/h up to 12.8 % quicker; 40 %, 4.7 %).
     lsdTurnFree: 0.08,
     escGain: 12_000,
-    wheelRadius: 0.302, // its model's tyres: 245/30 R18
-    wheelbase: 2.42, // its model's
-    width: 1.92, // its model's size
-    length: 4.4,
+    wheelRadius: 0.302 * S, // its model's tyres (made 245/30 R18)
+    wheelbase: 2.42 * S, // its model's
+    width: 1.92 * S, // its model's size (4.50 m: an Evo X's)
+    length: 4.4 * S,
   }, 1400),
   // training/measureCar.train.ts (the 0 km/h point is the 50 one: from standstill it measures the throttle ramp).
   // Measured 2026-11-03 on its model's size.
