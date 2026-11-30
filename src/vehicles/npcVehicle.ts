@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { GRASS_GRIP, MEDIAN_FAR_X, MEDIAN_NEAR_X, VEHICLE_SPECS, VehicleKind, type VehicleSpec } from '../config';
+import { GRASS_GRIP, MEDIAN_FAR_X, MEDIAN_NEAR_X, PHYSICS_DT, VEHICLE_SPECS, VehicleKind, type VehicleSpec } from '../config';
 import { G_PLAYER, G_STATIC, groups, NPC_LIVE_GROUPS, PhysicsWorld, WRECK_GROUPS } from '../physics/physicsWorld';
 import type { Agent, Obstacle } from '../traffic/trafficAI';
 import {
@@ -8,6 +8,7 @@ import {
   buildContainerCab,
   buildContainerTrailer,
   buildTrafficBody,
+  buildTrafficCabin,
   buildTruck,
   CAR_COLORS,
   CAR_LIVERIES,
@@ -31,6 +32,7 @@ import { ChassisWheel, makeWheel, TyreChassis } from './tyreChassis';
 import { SEDAN_COLLIDER } from './sedanCollider';
 import { MODEL_SCALE, scaleHull } from './modelScale';
 import type { TireParams } from './tireModel';
+import { CabinSway } from './cabinSway';
 
 // Container geometry (see config: total 16.94 m).
 const CAB_L = 6.29; // its model's (public/models/cab.glb)
@@ -132,8 +134,6 @@ interface PartSpec {
   /** Twin tyres (each wheelW wide) on the axles from `from` on: their middle's x, the gap between theirs. */
   twin?: { from: number; x: number; gap: number };
   rest: number;
-  /** How far its springs sit compressed standing (m; SAG if not given): softer springs, more of it. */
-  sag?: number;
   frictionSlip: number;
   extraLoad?: { load: number; z: number };
   kingpinZ?: number; // trailers: front supported by the fifth wheel
@@ -246,6 +246,23 @@ function vehicleModels(kind: VehicleKind, sp: VehicleSpec, i: number, color = 0)
 }
 
 /**
+ * The container cab's cabin in paint job `i` (its file's own, rocking on the cab: cabinSway.ts), and where it rocks
+ * about (the cab's model space); none before the file is loaded (or in the tests): the cab drawn whole then.
+ */
+function cabinOf(i: number): { ref: TrafficModelRef; pivot: THREE.Vector3 } | null {
+  const key = `cabin|${i}`;
+  let t = templates.get(key);
+  if (!t) {
+    const built = buildTrafficCabin('cab', CONTAINER_H, CAB_L, CAB.z, TRUCK_LIVERIES[i]);
+    if (!built) return null;
+    t = compactModel(built);
+    templates.set(key, t);
+  }
+  const [x, y, z] = t.root.userData.pivot as number[];
+  return { ref: { key, template: t.root }, pivot: new THREE.Vector3(x, y, z) };
+}
+
+/**
  * Every traffic model there is (each paint job's every part), and the traffic's wheel: to draw them all once
  * before the race (their shaders compiled, their textures sent), not as each first comes along.
  */
@@ -255,6 +272,10 @@ export function allTrafficModels(): TrafficModelRef[] {
   CAR_COLORS.forEach((_, i) => put(vehicleModels('car', VEHICLE_SPECS.car, i)));
   TRUCK_COLORS.forEach((_, i) => put(vehicleModels('truck', VEHICLE_SPECS.truck, i)));
   TRUCK_COLORS.forEach((_, i) => CONTAINER_COLORS.forEach((c) => put(vehicleModels('container', VEHICLE_SPECS.container, i, c))));
+  TRUCK_COLORS.forEach((_, i) => {
+    const cabin = cabinOf(i);
+    if (cabin) all.set(cabin.ref.key, cabin.ref);
+  });
   all.set(NPC_WHEEL, { key: NPC_WHEEL, template: npcWheel() });
   return [...all.values()];
 }
@@ -303,9 +324,7 @@ function partSpecs(kind: VehicleKind, sp: Agent['spec']): PartSpec[] {
     {
       w: sp.width, h: CONTAINER_H, l: CAB_L, mass: sp.mass, clearance: 0.9,
       axles: CAB.axles, steerAxles: 1, driven: [false, true, true],
-      // Springs half as stiff as the rest's (its nose dipping under hard braking: 2026-11-30, user's call), standing
-      // as high (rest - sag as theirs).
-      wheelR: CAB.r, wheelW: CAB.width, halfTrack: CAB.x, twin: CAB.twin, rest: 0.41, sag: 0.12, frictionSlip: 1.6,
+      wheelR: CAB.r, wheelW: CAB.width, halfTrack: CAB.x, twin: CAB.twin, rest: 0.35, frictionSlip: 1.6,
       extraLoad: { load: KINGPIN_LOAD, z: HITCH_FROM_CAB_CENTER },
       // Full-height cabin up front (its model's, 3.7 m tall); behind it only a low chassis under the fifth
       // wheel, so the trailer can sit over it without touching - and hit the cabin when it jackknifes.
@@ -341,6 +360,12 @@ export class NpcVehicle {
   wreckTime = 0;
   private joint: RAPIER.ImpulseJoint | null = null;
   private readonly totalMass: number;
+  /** A container cab's cabin, drawn rocking on it (cabinOf), its rocking, its pitch the step before, where drawn. */
+  private readonly cabin: { ref: TrafficModelRef; pivot: THREE.Vector3; matrix: THREE.Matrix4 } | null = null;
+  private readonly sway = new CabinSway();
+  private swayWas = 0;
+  /** The cab's speed along its nose at the last step (m/s): how hard it slows, the next. */
+  private along = 0;
 
   constructor(
     private physics: PhysicsWorld,
@@ -355,7 +380,10 @@ export class NpcVehicle {
     let models: ReturnType<typeof model>[];
     if (agent.kind === 'container') {
       const color = pick(CONTAINER_COLORS, rng);
-      models = vehicleModels('container', sp, pickIndex(TRUCK_COLORS.length, rng), color);
+      const paint = pickIndex(TRUCK_COLORS.length, rng);
+      models = vehicleModels('container', sp, paint, color);
+      const cabin = cabinOf(paint);
+      if (cabin) this.cabin = { ...cabin, matrix: new THREE.Matrix4() };
     } else models = vehicleModels(agent.kind, sp, pickIndex((agent.kind === 'truck' ? TRUCK_COLORS : CAR_COLORS).length, rng));
     specs.forEach((s, i) => this.parts.push(this.makePart(s, models[i])));
     this.totalMass = specs.reduce((m, s) => m + s.mass, 0);
@@ -425,9 +453,8 @@ export class NpcVehicle {
     const loads = wheelLoads(s.mass, s.axles, s.extraLoad, s.kingpinZ, s.comZ);
     const wheels: Wheel[] = [];
     s.axles.forEach((z, ai) => {
-      const sag = s.sag ?? SAG;
-      const stiffness = loads[ai] / (sag * s.mass);
-      const connY = -s.h / 2 + s.wheelR + (s.rest - sag);
+      const stiffness = loads[ai] / (SAG * s.mass);
+      const connY = -s.h / 2 + s.wheelR + (s.rest - SAG);
       for (const side of [-1, 1]) {
         const idx = wheels.length;
         vehicle.addWheel({ x: side * s.halfTrack, y: connY, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, s.rest, s.wheelR);
@@ -573,6 +600,7 @@ export class NpcVehicle {
     this.asleep = false;
     if (agent) agent.free = false;
     const v = agent?.v ?? 0;
+    this.along = v; // (going on as it was: its cabin not jolted)
     const at = this.parts[0].body.translation();
     const f = this.frame.forwardWorld(agent?.yaw ?? 0, agent?.s ?? this.frame.fromWorld(at.x, at.z).s);
     for (const p of this.parts) {
@@ -650,8 +678,7 @@ export class NpcVehicle {
     const forward = v.x * TMP_V.x + v.z * TMP_V.z;
     const wheels: ChassisWheel[] = p.wheels.map((w, i) => {
       const mCorner = w.staticLoad / G;
-      const sag = p.spec.sag ?? SAG;
-      const k = w.staticLoad / sag;
+      const k = w.staticLoad / SAG;
       const cw = makeWheel(
         {
           x: w.x,
@@ -665,7 +692,7 @@ export class NpcVehicle {
           mEff: mCorner * 0.9,
           gripScale: 1,
         },
-        vc.wheelSuspensionLength(i) ?? p.spec.rest - sag,
+        vc.wheelSuspensionLength(i) ?? p.spec.rest - SAG,
       );
       cw.omega = forward / w.r;
       cw.spin = vc.wheelRotation(i) ?? 0;
@@ -726,6 +753,22 @@ export class NpcVehicle {
         p.prevQuat.copy(p.currQuat);
       }
     }
+    if (this.cabin) this.rock(snap);
+  }
+
+  /** Its cabin rocked on by this step's slowing (asleep: far from everyone, it settles; put down: level, still). */
+  private rock(snap: boolean): void {
+    this.swayWas = this.sway.pitch;
+    const b = this.parts[0].body;
+    const v = b.linvel();
+    const f = forwardOf(b.rotation());
+    const along = v.x * f.x + v.z * f.z;
+    if (snap) {
+      this.sway.reset();
+      this.swayWas = 0;
+    } else if (this.asleep) this.sway.update(PHYSICS_DT, 0);
+    else this.sway.update(PHYSICS_DT, (along - this.along) / PHYSICS_DT);
+    if (!this.asleep) this.along = along;
   }
 
   /** Interpolated body pose; light flares. */
@@ -735,6 +778,13 @@ export class NpcVehicle {
       p.mesh.quaternion.slerpQuaternions(p.prevQuat, p.currQuat, alpha);
       p.mesh.updateMatrix();
       emitFlares(p.mesh, p.lights, flares);
+    }
+    if (this.cabin) {
+      // On its cab, turned about its front mounts (nose down: about -x).
+      const { pivot, matrix } = this.cabin;
+      const pitch = this.swayWas + (this.sway.pitch - this.swayWas) * alpha;
+      matrix.copy(this.parts[0].mesh.matrix).multiply(TMP_M.makeTranslation(pivot.x, pivot.y, pivot.z));
+      matrix.multiply(TMP_M.makeRotationX(-pitch)).multiply(TMP_M.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
     }
   }
 
@@ -747,6 +797,8 @@ export class NpcVehicle {
     for (const p of this.parts) {
       const shown = bodies.add(p.model.key, p.model.template, p.mesh.matrix, p.lights);
       if (!shown) continue;
+      // (its cabin: drawn as its cab is, in about its bounds)
+      if (this.cabin && p === this.parts[0]) bodies.add(this.cabin.ref.key, this.cabin.ref.template, this.cabin.matrix, NO_LAMPS, shown);
       for (let i = 0; i < p.wheels.length; i++) {
         const w = p.wheels[i];
         const cw = p.chassis?.wheels[i];
