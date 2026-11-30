@@ -84,7 +84,13 @@ const TRUCK_WRECK_TIRE: TireParams = {
   slipFalloff: 18,
 };
 // Peak "trip" friction when dragged fully sideways (see SideTrip); tunable live in the panel.
-export const WRECK_TRIP = { car: 3.5, truck: 2.6 };
+export const WRECK_TRIP = { car: 3.75, truck: 2.6 };
+/**
+ * A wreck's body against the road (on its roof, its side: sheet metal scraping the tarmac, ~0.3 to 0.5), and against
+ * whatever else it touches: the least of its and theirs (the road's 0.9, as it was averaged with the body's 0.6, had
+ * a rolling wreck catch and flip as on its tyres). Set as it is wrecked; tunable live in the panel.
+ */
+export const WRECK_BODY = { friction: 0.45 };
 /** The ground's grip under a wreck's tyre (world x, z): the median's grass, across our road. */
 const wreckSurfaceGrip = (x: number, z: number) => {
   const d = OUR_FRAME.fromWorld(x, z).d;
@@ -662,7 +668,11 @@ export class NpcVehicle {
     this.wrecked = true;
     this.wreckTime = 0;
     for (const p of this.parts) {
-      for (const c of p.colliders) c.setCollisionGroups(WRECK_GROUPS);
+      for (const c of p.colliders) {
+        c.setCollisionGroups(WRECK_GROUPS);
+        c.setFriction(WRECK_BODY.friction);
+        c.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+      }
       setBrake(p.lights, true);
       this.switchToTyreModel(p);
     }

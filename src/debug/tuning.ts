@@ -1,7 +1,7 @@
 import GUI from 'lil-gui';
 import type { CarParams } from '../vehicles/handling';
 import type { CameraParams } from '../render/cameraRig';
-import { WRECK_TRIP } from '../vehicles/npcVehicle';
+import { WRECK_BODY, WRECK_TRIP } from '../vehicles/npcVehicle';
 import { CABIN_SWAY } from '../vehicles/cabinSway';
 import { NIGHT } from '../world/roadScene';
 import { NPC_BEAM } from '../render/npcBeams';
@@ -101,6 +101,7 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   t.add(traffic, 'spacing', 30, 250, 1).name('同車道平均間距 m');
   t.add(WRECK_TRIP, 'car', 1, 6, 0.1).name('事故轎車橫滑翻車摩擦');
   t.add(WRECK_TRIP, 'truck', 0.8, 4, 0.1).name('事故貨車橫滑翻車摩擦');
+  t.add(WRECK_BODY, 'friction', 0.2, 0.9, 0.05).name('事故車車殼對地摩擦（翻倒刮地；之後撞的才算）');
   t.add(CABIN_SWAY, 'perDecel', 0, 1.5, 0.05).name('拖車頭駕駛室點頭（度 / 每 m/s² 煞車）');
   t.add(CABIN_SWAY, 'hz', 0.5, 3, 0.1).name('拖車頭駕駛室晃動頻率 Hz');
   t.add(CABIN_SWAY, 'damping', 0.05, 1, 0.05).name('拖車頭駕駛室晃動阻尼（小＝多晃幾下）');
