@@ -82,7 +82,7 @@ const TRUCK_WRECK_TIRE: TireParams = {
   slipFalloff: 18,
 };
 // Peak "trip" friction when dragged fully sideways (see SideTrip); tunable live in the panel.
-export const WRECK_TRIP = { car: 3.5, truck: 2.6 };
+export const WRECK_TRIP = { car: 4, truck: 2.6 };
 /** The ground's grip under a wreck's tyre (world x, z): the median's grass, across our road. */
 const wreckSurfaceGrip = (x: number, z: number) => {
   const d = OUR_FRAME.fromWorld(x, z).d;
@@ -132,6 +132,8 @@ interface PartSpec {
   /** Twin tyres (each wheelW wide) on the axles from `from` on: their middle's x, the gap between theirs. */
   twin?: { from: number; x: number; gap: number };
   rest: number;
+  /** How far its springs sit compressed standing (m; SAG if not given): softer springs, more of it. */
+  sag?: number;
   frictionSlip: number;
   extraLoad?: { load: number; z: number };
   kingpinZ?: number; // trailers: front supported by the fifth wheel
@@ -301,7 +303,9 @@ function partSpecs(kind: VehicleKind, sp: Agent['spec']): PartSpec[] {
     {
       w: sp.width, h: CONTAINER_H, l: CAB_L, mass: sp.mass, clearance: 0.9,
       axles: CAB.axles, steerAxles: 1, driven: [false, true, true],
-      wheelR: CAB.r, wheelW: CAB.width, halfTrack: CAB.x, twin: CAB.twin, rest: 0.35, frictionSlip: 1.6,
+      // Springs half as stiff as the rest's (its nose dipping under hard braking: 2026-11-30, user's call), standing
+      // as high (rest - sag as theirs).
+      wheelR: CAB.r, wheelW: CAB.width, halfTrack: CAB.x, twin: CAB.twin, rest: 0.41, sag: 0.12, frictionSlip: 1.6,
       extraLoad: { load: KINGPIN_LOAD, z: HITCH_FROM_CAB_CENTER },
       // Full-height cabin up front (its model's, 3.7 m tall); behind it only a low chassis under the fifth
       // wheel, so the trailer can sit over it without touching - and hit the cabin when it jackknifes.
@@ -421,8 +425,9 @@ export class NpcVehicle {
     const loads = wheelLoads(s.mass, s.axles, s.extraLoad, s.kingpinZ, s.comZ);
     const wheels: Wheel[] = [];
     s.axles.forEach((z, ai) => {
-      const stiffness = loads[ai] / (SAG * s.mass);
-      const connY = -s.h / 2 + s.wheelR + (s.rest - SAG);
+      const sag = s.sag ?? SAG;
+      const stiffness = loads[ai] / (sag * s.mass);
+      const connY = -s.h / 2 + s.wheelR + (s.rest - sag);
       for (const side of [-1, 1]) {
         const idx = wheels.length;
         vehicle.addWheel({ x: side * s.halfTrack, y: connY, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, s.rest, s.wheelR);
@@ -645,7 +650,8 @@ export class NpcVehicle {
     const forward = v.x * TMP_V.x + v.z * TMP_V.z;
     const wheels: ChassisWheel[] = p.wheels.map((w, i) => {
       const mCorner = w.staticLoad / G;
-      const k = w.staticLoad / SAG;
+      const sag = p.spec.sag ?? SAG;
+      const k = w.staticLoad / sag;
       const cw = makeWheel(
         {
           x: w.x,
@@ -659,7 +665,7 @@ export class NpcVehicle {
           mEff: mCorner * 0.9,
           gripScale: 1,
         },
-        vc.wheelSuspensionLength(i) ?? p.spec.rest - SAG,
+        vc.wheelSuspensionLength(i) ?? p.spec.rest - sag,
       );
       cw.omega = forward / w.r;
       cw.spin = vc.wheelRotation(i) ?? 0;
@@ -674,8 +680,11 @@ export class NpcVehicle {
       antiRoll: [],
       tire: this.kind === 'car' ? WRECK_TIRE : TRUCK_WRECK_TIRE,
       surfaceGrip: wreckSurfaceGrip,
-      // Sideways-sliding wrecks trip and roll (car tipping threshold ~2.0, trucks ~0.8).
-      sideTrip: { from: Math.PI / 6, to: Math.PI / 2, mu: this.kind === 'car' ? WRECK_TRIP.car : WRECK_TRIP.truck },
+      // Sideways-sliding wrecks trip and roll (car tipping threshold ~2.0, trucks ~0.8): a car's from 15° off its way
+      // (knocked sideways at speed, not only once spun round: 2026-11-30, user's call), a truck's from 30°.
+      sideTrip: this.kind === 'car'
+        ? { from: Math.PI / 12, to: Math.PI / 2, mu: WRECK_TRIP.car }
+        : { from: Math.PI / 6, to: Math.PI / 2, mu: WRECK_TRIP.truck },
     });
   }
 
