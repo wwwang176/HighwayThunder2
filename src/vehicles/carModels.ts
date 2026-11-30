@@ -79,7 +79,7 @@ export interface CarTemplate {
   spots: WheelSpots | null;
   /** The radius of `wheel` itself (the file's, not grown: what a wheel's drawn size is scaled from). */
   wheelR: number | null;
-  /** Its left headlight's glow (HEAD_GLOW, on the body as drawn), if listed. */
+  /** Its left headlight's glow (HEAD_GLOW, in the file's space: the lamp's own, its matrix grows it), if listed. */
   headGlow: THREE.Vector3 | null;
   /** Paint jobs by name, in the file's order (the first is the car's own). */
   liveries: Map<string, THREE.Texture>;
@@ -144,7 +144,8 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
         for (const part of gltf.scene.children) grow(part, s);
         const spots = fileSpots && { x: fileSpots.x * s, front: fileSpots.front * s, rear: fileSpots.rear * s, r: fileSpots.r * s };
         const glow = HEAD_GLOW[style as ModelName];
-        const headGlow = glow ? grown(new THREE.Vector3(...glow), s) : null;
+        // (in the file's space, as listed: it's put through the lamp's own matrix, which carries the growth)
+        const headGlow = glow ? new THREE.Vector3(...glow) : null;
         templates.set(style as ModelName, { body: gltf.scene, wheel, caliper, spots, wheelR: fileSpots?.r ?? null, headGlow, ...liveries });
       } catch (e) {
         console.warn(`car model ${file} not loaded, using the built-in shape`, e);
