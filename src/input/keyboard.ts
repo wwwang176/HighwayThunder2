@@ -2,6 +2,8 @@ import type { DriveInput } from '../vehicles/handling';
 
 export class Keyboard {
   private down = new Set<string>();
+  /** Keys held for another device (a wheel's buttons: gamepad.ts), apart from the real ones. */
+  private virtual = new Set<string>();
   private handlers = new Map<string, () => void>();
 
   constructor(target: Window = window) {
@@ -19,8 +21,16 @@ export class Keyboard {
     this.handlers.set(code, fn);
   }
 
+  /** A key held (`down`) or let go for another device: its press fired as a real one's. */
+  setVirtual(code: string, down: boolean): void {
+    if (down === this.virtual.has(code)) return;
+    if (!down) return void this.virtual.delete(code);
+    this.virtual.add(code);
+    this.handlers.get(code)?.();
+  }
+
   isDown(...codes: string[]): boolean {
-    return codes.some((c) => this.down.has(c));
+    return codes.some((c) => this.down.has(c) || this.virtual.has(c));
   }
 
   driving(): DriveInput {

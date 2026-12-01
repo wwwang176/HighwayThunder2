@@ -243,6 +243,12 @@ describe('steering range from speed (grip-limit turn + peak slip angle)', () => 
     expect(steerAngle(0, v, v * Math.tan(beta), P)).toBeCloseTo(beta * P.counterSteer);
     expect(steerAngle(0, v, 0, P)).toBe(0);
   });
+  it('direct (a wheel in direct mode): the input times full lock at any speed, nothing trailing the slide', () => {
+    const slide = 40 * Math.tan(0.3);
+    expect(steerAngle(0.5, 40, slide, P, true)).toBeCloseTo(0.5 * P.maxSteer);
+    expect(steerAngle(0, 70, slide, P, true)).toBe(0);
+    expect(steerAngle(-1, 70, 0, P, true)).toBeCloseTo(-P.maxSteer);
+  });
   it('a partly pressed key blends input and trailing (counter-steering: toward lining up fully)', () => {
     const v = 40;
     const beta = 0.2;

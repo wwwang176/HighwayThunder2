@@ -432,6 +432,34 @@ body.game-paused #hud *, body.game-paused .toast { animation-play-state: paused 
 :is(#garage, #settings) .g-settings .s-pct { width: 2.6vw; font-size: 0.83vw; color: rgba(255, 255, 255, 0.75); }
 :is(#garage, #settings) .g-settings .btns { display: flex; gap: 1.15vw; margin-top: 2.1vw; }
 :is(#garage, #settings) .g-settings .btns .opt { flex: 1; height: 3.1vw; font-size: 1.15vw; }
+/* Its pages (the first row): General, Controls - a tab strip over a line. */
+#settings .g-settings .s-tabrow { padding-bottom: 0.6vw; border-bottom: 0.1vw solid rgba(255, 255, 255, 0.14); margin-bottom: 0.4vw; }
+#settings .g-settings .s-tabrow + .s-sub { margin-top: 0.9vw; }
+#settings .s-tabs { display: flex; gap: 0.42vw; }
+#settings .s-tabs .s-btn { min-width: 7.5vw; font-size: 0.95vw; }
+#settings .s-tabs .s-btn.sel::after { display: none; }
+/* The controls page: wider labels, the pad's name and state, its live meters; calibrating. */
+#settings .g-settings { width: 40vw; } /* (one width for both pages: switching them, the panel stays put) */
+/* Its rows' names as the race setup's (E): the title face, 1vw, white on the row the keys are on. */
+#settings .g-settings :is(.s-sub, .s-live) > .lbl { font: 700 1vw/1.2 var(--f-title); letter-spacing: 0; text-transform: none; color: var(--text-2); }
+#settings .g-settings .s-sub.focus > .lbl { color: #fff; }
+#settings .g-settings .s-sub > .lbl { width: 6.6vw; }
+#settings .s-live { grid-template-columns: 6.6vw 1fr; }
+#settings .s-pad { display: flex; flex-direction: column; gap: 0.25vw; min-width: 0; flex: 1; }
+#settings .s-pad-name { font-size: 0.78vw; color: rgba(255, 255, 255, 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings .s-pad-state { font-size: 0.9vw; color: #fff; }
+#settings :is(.s-pad-state, .s-cal).warn { color: #ffb347; }
+#settings .s-hint { margin: 1vw 0.42vw 0; font-size: 0.85vw; line-height: 1.5; color: rgba(255, 255, 255, 0.65); }
+#settings .s-live { display: grid; grid-template-columns: 6vw 1fr; align-items: center; gap: 0.5vw 0.83vw; margin: 1.1vw 0.42vw 0; }
+#settings .s-meter { position: relative; height: 0.7vw; background: var(--unlit); transform: skewX(-30deg); }
+#settings .s-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); box-shadow: 0 0 0.42vw var(--accent); }
+#settings .s-meter.steer b { position: absolute; left: 50%; top: -0.2vw; bottom: -0.2vw; width: 0.12vw; background: #fff; }
+#settings .s-step { margin-left: 0.6vw; font-size: 1.1vw; font-style: normal; color: rgba(255, 255, 255, 0.6); }
+#settings .s-cal { margin: 0 0.42vw 0.6vw; min-height: 1.2vw; font-size: 1vw; line-height: 1.5; }
+#settings .s-axes { display: grid; grid-template-columns: 1.4vw 1fr; align-items: center; gap: 0.4vw 0.6vw; margin: 0.6vw 0.42vw 0; font-size: 0.75vw; }
+#settings .s-btns { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.25vw; margin-top: 0.4vw; }
+#settings .s-btns i { width: 1.4vw; height: 1.4vw; display: grid; place-items: center; font-style: normal; background: var(--unlit); }
+#settings .s-btns i.on { background: var(--accent); color: #fff; }
 /* The controls pop-up. */
 #garage .g-keys-list { width: 30vw; display: grid; grid-template-columns: 1fr; gap: 1.2vh; }
 #garage .g-key { display: grid; grid-template-columns: 11vw 1fr; align-items: center; font-size: 1vw; color: #cfd8e8; }
