@@ -219,7 +219,15 @@ export const MOUNTAIN_DRIVER = {
     /** Onto the middle `toPinEarly` m before the kick (eased onto it right up to it, it came into the kick moving in). */
     toPinEarly: 26.4,
     /** Where across it kicks: `hugEntry` of the way from the middle (0) to its room's inside edge (1). */
-    hugEntry: 0,
+    hugEntry: 0.5,
+    /** Onto where it kicks over this many seconds of its speed (approach m at least). */
+    approachTime: 3,
+    /** ...there toPinEarly m before the kick, or this share of the way if nearer; across no steeper than this (tan, ~5°). */
+    earlyShare: 0.2,
+    entrySlope: 0.14,
+    /** Out of the drift back onto its line over this many seconds of its speed, `exitMin` m at least (0: by its offset fading, as before). */
+    exitTime: 3.5,
+    exitMin: 30,
   },
   /** Past the finish, braked down to this (m/s; 40 km/h, as the highway's FINISHED_SPEED). */
   pastFinish: 40 / 3.6,
@@ -315,7 +323,10 @@ export class MountainDriver implements RivalDriver {
   /** Its slide last step (rad, signed: its course's turning, out of its heading's). */
   private lastSlide = 0;
   /** The next hairpin's kick point (s, m) and its drift line (d, m): its path eased onto that line coming to it. */
-  private toPin: { kickAt: number; d: number } | null = null;
+  /** ...`start`: eased from there (where it was as it set off for it, just out of a drift), not from its line. */
+  private toPin: { pin: HairpinRun; kickAt: number; approach: number; early: number; start: { d: number } | null; d: number } | null = null;
+  /** Out of its last drift (hugging the inside): where it came out (s, d) and how far on (m) its path eases back to its line. */
+  private fromPin: { s: number; d: number; len: number } | null = null;
   /** What it did last (for tracing): following its line, the handbrake's kick, drifting, catching a slide, the inside wall near. */
   mode: 'line' | 'kick' | 'drift' | 'catch' | 'danger' | 'exit' | 'pull' | 'ease' = 'line';
   /** How long more it holds the handbrake mid-drift (s): turning too little, about to be thrown wide. */
@@ -404,14 +415,20 @@ export class MountainDriver implements RivalDriver {
   /** Its line at x plus `offset`, kept on the road, eased onto the next hairpin's drift entry coming to it (toPin). */
   private refOf(x: number, offset: number): number {
     const room = this.roomAt(x);
-    const base = Math.max(-room, Math.min(room, lineAt(this.line!, x).d + offset));
+    let base = Math.max(-room, Math.min(room, lineAt(this.line!, x).d + offset));
+    // (just out of a drift: from where it came out, eased back onto its line - fromPin)
+    const fp = this.fromPin;
+    if (fp && x < fp.s + fp.len) {
+      const u = Math.max(0, (x - fp.s) / fp.len);
+      const w = u * u * (3 - 2 * u);
+      base = fp.d * (1 - w) + base * w;
+    }
     if (!this.toPin) return base;
-    const D = this.dk;
-    // (hugging the inside: on the middle toPinEarly m before the kick - not still moving in as it kicks)
-    const early = D.inside ? D.toPinEarly : 0;
-    const u = Math.max(0, Math.min(1, 1 - (this.toPin.kickAt - early - x) / (D.approach - early)));
+    // (hugging the inside: on its entry toPin.early m before the kick - not still moving in as it kicks)
+    const early = this.toPin.early;
+    const u = Math.max(0, Math.min(1, 1 - (this.toPin.kickAt - early - x) / Math.max(1, this.toPin.approach - early)));
     const w = u * u * (3 - 2 * u);
-    return base * (1 - w) + this.toPin.d * w;
+    return (this.toPin.start ? this.toPin.start.d : base) * (1 - w) + this.toPin.d * w;
   }
 
   /** The computed no-traffic path across the road at s (m): its line eased onto a drift's entry (as of its last step's toPin). */
@@ -496,6 +513,8 @@ export class MountainDriver implements RivalDriver {
     this.courseA = 0;
     this.hugHb = 0;
     this.hugHbSince = 99;
+    this.toPin = null;
+    this.fromPin = null;
   }
 
   dispose(): void {}
@@ -563,13 +582,36 @@ export class MountainDriver implements RivalDriver {
     // Coming to a hairpin it will drift round: onto its drift line first (in grip: from the outside's edge, drifting on a
     // circle as tight as the bend, it cut in across the road and could not stop).
     const D0 = this.dk;
-    this.toPin = null;
-    const next = this.hairpins.find((h) => h !== this.done && h.to > self.s && h.from - v * D0.kickEarly - self.s <= D0.approach);
-    // (hugging the inside: kicked from the middle)
-    if (next && v >= D0.minSpeed) {
-      const kickAt = next.from - v * D0.kickEarly;
-      // (hugging the inside: kicked from the middle, or hugEntry of the way from it to its room's inside edge)
-      this.toPin = { kickAt, d: D0.inside ? next.dir * D0.hugEntry * this.roomAt(kickAt) : -next.dir * D0.entryOut };
+    // (hugging the inside: eased over approachTime s of its speed, its start and its kick point kept from when it set off
+    // for it - 60 m less 26 early at 120 km/h, it crossed 3 m in under a second; worked out anew each step as it braked,
+    // its start would move)
+    const keep = D0.inside && this.toPin !== null && this.toPin.pin !== this.done && this.toPin.pin.to > self.s && v >= D0.minSpeed;
+    if (!keep) {
+      this.toPin = null;
+      const reach = D0.inside ? Math.max(D0.approach, v * D0.approachTime) : D0.approach;
+      const next = this.hairpins.find((h) => h !== this.done && h.to > self.s && h.from - v * D0.kickEarly - self.s <= reach);
+      if (next && v >= D0.minSpeed) {
+        const kickAt = next.from - v * D0.kickEarly;
+        // (hugging the inside: kicked from the middle, or hugEntry of the way from it to its room's inside edge)
+        if (D0.inside) {
+          // (eased from where it is - just out of a drift, the next one's start may be behind it already: its path
+          // stepped -, onto the middle a share of the way early; across no steeper than entrySlope: two hairpins the
+          // other way 30 m apart, it crossed 5.7 m in 18 m, its wheel full lock one way then the other - kicked then
+          // short of where it would, as near as it gets)
+          const dist = Math.max(1, Math.min(reach, kickAt - self.s));
+          const early = Math.min(D0.toPinEarly, D0.earlyShare * dist);
+          const from = Math.max(early + 5, dist);
+          const now = this.refOf(self.s, this.offset);
+          const most = (D0.entrySlope * (from - early)) / 1.5; // (a smoothstep's steepest: 1.5 its rise over its run)
+          const want = next.dir * D0.hugEntry * this.roomAt(kickAt);
+          // (just out of a drift, its ease back to its line still running into this one's: one ease from where it is
+          // to where it kicks - the two, each flat at its ends, left it by the last drift's exit, then 5 m across in 30)
+          const fp = this.fromPin;
+          const start = fp !== null && fp.s + fp.len > kickAt - early ? { d: now } : null;
+          if (start) this.fromPin = null;
+          this.toPin = { pin: next, kickAt, approach: from, early, start, d: Math.max(now - most, Math.min(now + most, want)) };
+        } else this.toPin = { pin: next, kickAt, approach: reach, early: 0, start: null, d: -next.dir * D0.entryOut };
+      }
     }
     // (out of a drift - this.recover: its path from where it came out back to its line slowly; a planner's offsets on
     // top of it - its own passing left out, `want` 0)
@@ -608,10 +650,15 @@ export class MountainDriver implements RivalDriver {
     // while steered by where it is going, not where its nose points (still sliding).
     if (!pin && this.mode !== 'line') {
       const room = this.roomAt(self.s);
-
-      this.offset = Math.max(-2 * room, Math.min(2 * room, self.d - lineAt(line, self.s).d));
+      if (D.inside && D.exitTime > 0) {
+        // (hugging the inside: out on the inside, its line maybe across the road - eased back to it along the road over
+        // exitTime s of its speed, from where it is; by an offset fading in time, its path ahead swung 4 m in 12 m)
+        this.offset = 0;
+        this.fromPin = { s: self.s, d: self.d, len: Math.max(D.exitMin, v * D.exitTime) };
+      } else this.offset = Math.max(-2 * room, Math.min(2 * room, self.d - lineAt(line, self.s).d));
       this.recover = D.recover;
     }
+    if (this.fromPin && self.s > this.fromPin.s + this.fromPin.len) this.fromPin = null;
     this.recover = Math.max(0, this.recover - PHYSICS_DT);
 
     // Along the line (Stanley): its curvature a moment ahead steered for, its heading and its offset closed on.

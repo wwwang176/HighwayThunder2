@@ -12,6 +12,7 @@ import { CARS, STREET_RACER } from '../src/vehicles/cars';
 /** CAR=muscle-car / jdm: that car (else the street racer). */
 const SPEC = (process.env.CAR && CARS[process.env.CAR]) || STREET_RACER;
 import { selfStateOf } from '../src/ai/driver';
+import { MountainPlannerDriver } from '../src/ai/mountainPlannerDriver';
 import { PHYSICS_DT } from '../src/config';
 import { aimDump } from './aimDump';
 
@@ -54,9 +55,12 @@ function run(name: string, road: Centerline, trace: boolean): string[] {
   car.road = road;
   Object.assign(car.params, mountainSetup(car.params, mountainSetupOf(SPEC.id)));
   car.resetAt(100, 0, 60 / 3.6);
-  const ai = new MountainDriver();
-  ai.budget = 0.9;
-  ai.setRoad(road, mountainAi(SPEC.ai, mountainSetupOf(SPEC.id)));
+  // (PLANNER=1: the game's driver - the planner and its networks round the mountain driver; `ai` its mountain driver)
+  const drv = process.env.PLANNER ? new MountainPlannerDriver() : new MountainDriver();
+  drv.budget = 0.9;
+  drv.setRoad(road, mountainAi(SPEC.ai, mountainSetupOf(SPEC.id)));
+  const ai = drv instanceof MountainPlannerDriver ? drv.inner : drv;
+  const pathAt = (s: number) => ai.pathRefAt(s) + (drv instanceof MountainPlannerDriver && drv.mplan ? drv.mplan.offsetAt(s) : 0);
   const pins = hairpinRuns(road, MOUNTAIN_DRIVER.drift.tight);
   const from = pins[0].from - 50, to = pins[pins.length - 1].to + 100;
   const lines: string[] = [];
@@ -69,7 +73,7 @@ function run(name: string, road: Centerline, trace: boolean): string[] {
   let lastHit = -9;
   let tFrom = -1;
   for (let t = 0; t < 40; t += PHYSICS_DT) {
-    const input = ai.drive(selfStateOf(car, 300 / 3.6), [], car.params);
+    const input = drv.drive(selfStateOf(car, 300 / 3.6), [], car.params);
     car.prePhysics(input, PHYSICS_DT);
     physics.step((a, b, n) => {
       if (n && (a.type === 'static' || b.type === 'static')) hit = car.d > 0 ? 'R' : 'L';
@@ -120,7 +124,7 @@ function run(name: string, road: Centerline, trace: boolean): string[] {
     });
     if (trace && car.s > from && car.s < to && (Math.round(t / PHYSICS_DT) % Math.round(0.05 / PHYSICS_DT) === 0 || hit)) {
       lines.push(
-        `${t.toFixed(2).padStart(5)} ${car.s.toFixed(1).padStart(6)} ${car.d.toFixed(2).padStart(6)} ${(car.speed * 3.6).toFixed(0).padStart(5)} ${slide.toFixed(0).padStart(6)} ${((car.yaw * 180) / Math.PI).toFixed(0).padStart(6)} ${input.steer.toFixed(2).padStart(6)} ${input.throttle.toFixed(1)} ${input.brake.toFixed(1)} ${input.handbrake ? 'HB' : '  '} ${ai.mode.padEnd(7)} wide ${ai.hugSeen.wide.toFixed(2).padStart(5)} err ${ai.hugSeen.err.toFixed(2).padStart(5)} clr ${ai.hugSeen.clr.toFixed(2).padStart(5)} ${hit}`,
+        `${t.toFixed(2).padStart(5)} ${car.s.toFixed(1).padStart(6)} ${car.d.toFixed(2).padStart(6)} ${(car.speed * 3.6).toFixed(0).padStart(5)} ${slide.toFixed(0).padStart(6)} ${((car.yaw * 180) / Math.PI).toFixed(0).padStart(6)} ${input.steer.toFixed(2).padStart(6)} ${input.throttle.toFixed(1)} ${input.brake.toFixed(1)} ${input.handbrake ? 'HB' : '  '} ${ai.mode.padEnd(7)} path ${pathAt(car.s).toFixed(2).padStart(6)} line ${ai.refAt(car.s).toFixed(2).padStart(6)} wide ${ai.hugSeen.wide.toFixed(2).padStart(5)} err ${ai.hugSeen.err.toFixed(2).padStart(5)} clr ${ai.hugSeen.clr.toFixed(2).padStart(5)} ${hit}`,
       );
     }
     if (hit) {
@@ -130,7 +134,9 @@ function run(name: string, road: Centerline, trace: boolean): string[] {
     if (process.env.JSON && car.s > from - 30 && car.s < to && Math.round(t / PHYSICS_DT) % Math.round(0.1 / PHYSICS_DT) === 0) {
       const at = car.body.translation();
       const f = road.forwardWorld(car.yaw, car.s);
-      track.push([+t.toFixed(2), +at.x.toFixed(2), +at.z.toFixed(2), +f.x.toFixed(3), +f.z.toFixed(3), ai.mode, +slide.toFixed(1), +input.steer.toFixed(2), +(car.speed * 3.6).toFixed(0), input.handbrake ? 1 : 0, wallHit, +input.throttle.toFixed(2), +car.s.toFixed(1), aimDump(ai, road)] as (number | string)[]);
+      // (and where its path - the line it is driving to - is at its s, in the world)
+      const pw = road.toWorld(car.s, pathAt(car.s));
+      track.push([+t.toFixed(2), +at.x.toFixed(2), +at.z.toFixed(2), +f.x.toFixed(3), +f.z.toFixed(3), ai.mode, +slide.toFixed(1), +input.steer.toFixed(2), +(car.speed * 3.6).toFixed(0), input.handbrake ? 1 : 0, wallHit, +input.throttle.toFixed(2), +car.s.toFixed(1), aimDump(ai, road), +pw.x.toFixed(2), +pw.z.toFixed(2)] as (number | string)[]);
       wallHit = '';
     }
     hit = '';
