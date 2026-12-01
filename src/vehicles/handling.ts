@@ -186,6 +186,34 @@ export function revsFalling(prev: number, target: number, dt: number, rate = ENG
 }
 
 /**
+ * The driven wheels off the ground (rolled over, flying): an automatic's torque converter lets the engine go of them off
+ * the throttle - its revs back to the idle (falling as revsFalling has them), or held by the car's own speed (a jump's,
+ * flying along, as they were) - the wheels spinning on, the driveline dragging them down slower (freeDrag). On the
+ * throttle, the engine with the wheels, as on the ground; past FREE_REV_THROTTLE all of it.
+ */
+export const FREE_REV_THROTTLE = 0.2;
+/** How fast the driveline drags the spinning driven wheels down off the ground, as engine revs (rpm/s): half the engine's own. */
+export const FREE_WHEEL_FALL = 2500;
+
+/** The engine's revs, its driven wheels off the ground: `wheelRevs` theirs, `rollRevs` the car's own speed's (at least the idle). */
+export function freeRevs(wheelRevs: number, rollRevs: number, throttle: number): number {
+  const k = Math.min(1, Math.max(0, throttle / FREE_REV_THROTTLE));
+  return rollRevs + (wheelRevs - rollRevs) * k;
+}
+
+/**
+ * The driveline's drag on a driven wheel off the ground (tyre model's freeDrag): FREE_WHEEL_FALL of engine revs a second in
+ * this gear, less on the throttle (none on it all the way), down to the idle's wheel speed or the car's (`roadSpeed` m/s).
+ */
+export function freeDrag(g: Gearbox, p: CarParams, roadSpeed: number, throttle: number): { torque: number; floor: number } {
+  const ratio = g.ratio(g.gear, p);
+  return {
+    torque: p.wheelInertia * ((FREE_WHEEL_FALL * RPM_TO_RAD) / ratio) * Math.max(0, 1 - throttle),
+    floor: Math.max((p.idleRpm * RPM_TO_RAD) / ratio, Math.abs(roadSpeed) / p.wheelRadius),
+  };
+}
+
+/**
  * The driveline's shunt as the drive bites again (an upshift's, or the throttle back on): the revs, carrying on, dip and
  * bounce back a few times, dying away (SHUNT_RPM deep at full throttle, SHUNT_HZ, SHUNT_DECAY s time constant).
  */

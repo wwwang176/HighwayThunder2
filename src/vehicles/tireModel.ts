@@ -71,6 +71,12 @@ export interface WheelIn {
    * the further the tail swings out. Unset: the sliding force shared out as the gripping one would be.
    */
   dragged?: boolean;
+  /**
+   * In the air only (no load): the driveline dragging the wheel, off the throttle - an automatic's torque converter,
+   * the engine let back to idle - its spin wound down by `torque` (N·m) to `floor` (rad/s, either way round), never
+   * below it, never spun up to it. On the ground the tyre holds the wheel, and this does nothing.
+   */
+  freeDrag?: { torque: number; floor: number };
 }
 
 export interface WheelOut {
@@ -119,7 +125,9 @@ export function solveWheel(w: WheelIn): WheelOut {
   const mu = w.muScale ?? 1;
 
   if (w.Fz <= 0) {
-    const free = applyBrake(w.omega + (w.driveTorque / I) * dt, w.brakeTorque, I, dt);
+    let free = applyBrake(w.omega + (w.driveTorque / I) * dt, w.brakeTorque, I, dt);
+    const fd = w.freeDrag;
+    if (fd && Math.abs(free) > fd.floor) free = Math.sign(free) * Math.max(fd.floor, Math.abs(free) - (fd.torque / I) * dt);
     return { Fx: 0, Fy: 0, omega: free, sliding: false, slip: 0 };
   }
 

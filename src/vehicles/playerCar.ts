@@ -4,7 +4,7 @@ import { PHYSICS_DT } from '../config';
 import { laneCenter } from '../road/coords';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
 import { EntityRef, PLAYER_GROUPS, PhysicsWorld, RIVAL_GROUPS } from '../physics/physicsWorld';
-import { arcadeEnterFrom, arcadeShare, arcadeTurn, CarParams, DriveInput, driveCommand, DriveMode, escPowerTrim, escTargetYawRate, escTorque, Gearbox, revsFalling, heelToeRevs, HEEL_TOE, rollInfluenceAt, shuntRevs, limiterBounce, LIMITER_SHARE, SHUNT_MIN_SPEED, SHUNT_OFF, SHUNT_ON, smoothSteer, aeroGripScale, pressureGripScale, steerAngle, tractionTrim, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin } from './handling';
+import { arcadeEnterFrom, arcadeShare, arcadeTurn, CarParams, DriveInput, driveCommand, DriveMode, escPowerTrim, escTargetYawRate, escTorque, freeDrag, freeRevs, Gearbox, revsFalling, heelToeRevs, HEEL_TOE, rollInfluenceAt, shuntRevs, limiterBounce, LIMITER_SHARE, SHUNT_MIN_SPEED, SHUNT_OFF, SHUNT_ON, smoothSteer, aeroGripScale, pressureGripScale, steerAngle, tractionTrim, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin } from './handling';
 import { CarSpec, CarStyle, STREET_RACER } from './cars';
 import { Nitro, NITRO } from './nitro';
 import { outlineOf, reachAhead } from './outline';
@@ -559,7 +559,10 @@ export class PlayerCar {
     this.gearbox.update(this.vLong, dt, p, rearOmega);
     // Displayed / audible rpm bounces off the limiter but never far past it; it winds down, not drops, as the
     // wheels slow (revsFalling) - but for a shift, whose own fall (the gearbox's) is the gearbox's speed.
-    const revs = Math.min(p.redline * 1.03, this.gearbox.engineRpm(rearOmega, p));
+    // (the driven wheels off the ground - rolled over, flying - off the throttle the engine let go of them: freeRevs)
+    const rearFree = this.wheels[2].load <= 0 && this.wheels[3].load <= 0;
+    const wheelRevs = this.gearbox.engineRpm(rearOmega, p);
+    const revs = Math.min(p.redline * 1.03, rearFree ? freeRevs(wheelRevs, this.gearbox.engineRpm(this.vLong / p.wheelRadius, p), this.throttle) : wheelRevs);
     const shifting = this.gearbox.shifting || this.gearbox.gear !== gear;
     this.baseRpm = shifting ? revs : revsFalling(this.baseRpm, revs, dt);
     // The drive biting again - an upshift's, or the throttle back on (driving) after it was let off: the
@@ -672,7 +675,9 @@ export class PlayerCar {
       w.dragged = lever && !w.front; // (the handbrake's locked rear tyres: dragged, holding sideways as their tail swings out)
     }
     const brakes = [brakeTorqueFront, brakeTorqueFront, brakeTorqueRear, brakeTorqueRear];
-    this.chassis.step(dt, [steerAngleCmd, steerAngleCmd, 0, 0], [0, 0, driveTorqueRear - lsd, driveTorqueRear + lsd], brakes);
+    // (the driven wheels off the ground: the driveline dragging them down off the throttle - freeDrag)
+    const free = freeDrag(this.gearbox, p, this.vLong, this.throttle);
+    this.chassis.step(dt, [steerAngleCmd, steerAngleCmd, 0, 0], [0, 0, driveTorqueRear - lsd, driveTorqueRear + lsd], brakes, [undefined, undefined, free, free]);
     // The brake discs heated by what their brakes take out of the wheels, cooled by the air - each wheel as if turning
     // at least with the road (a full brake locks them - no ABS - and a locked disc would take in nothing: heated as
     // a real car's, its ABS keeping them turning), but for the handbrake's rear wheels, locked as they are.
