@@ -494,7 +494,8 @@ export class PlayerCar {
     this.readBack();
     this.rollFriction();
 
-    this.steer = smoothSteer(this.steer, input.steer, p, dt);
+    // (a wheel's or a stick's taken as it is; the keys' smoothed)
+    this.steer = input.analogSteer ? Math.max(-1, Math.min(1, input.steer)) : smoothSteer(this.steer, input.steer, p, dt);
     const slide = Math.atan2(this.vLat, Math.max(Math.abs(this.vLong), 1));
     const bodySlip = Math.abs(slide);
     // Drift assist (drift): the more it slides, the more the car the driver's - no switch; the handbrake only by the
@@ -514,7 +515,7 @@ export class PlayerCar {
     } else this.driftNow = share;
     const dw = this.driftNow; // (how much it drifts: `w` the wheels below)
     // Driver input: relative to the nose, range from speed. Hands off: wheels trail the slide.
-    const steerAngleCmd = steerAngle(this.steer, this.vLong, this.vLat, p);
+    const steerAngleCmd = steerAngle(this.steer, this.vLong, this.vLat, p, input.directSteer && input.analogSteer);
     // Stability control: nudge the rotation toward what the steering asks for (not on the handbrake: the slide
     // it asks for let be - with the drift assist, by the slide only, as the rest of it; drifting, not till the slide
     // nears a spin).

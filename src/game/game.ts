@@ -26,6 +26,8 @@ import type { RollSource } from '../audio/rolling';
 import type { LoopSource } from '../audio/placedLoops';
 import { createTuningPanel } from '../debug/tuning';
 import { Keyboard } from '../input/keyboard';
+import { GamepadInput } from '../input/gamepad';
+import { mergeDrive } from '../input/padMap';
 import { EntityRef, PhysicsWorld } from '../physics/physicsWorld';
 import { CameraRig, type Look } from '../render/cameraRig';
 import { TrafficSim } from '../traffic/trafficAI';
@@ -217,6 +219,8 @@ export class Game {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 3000);
   readonly keyboard = new Keyboard();
+  /** A wheel or pad (its buttons pressed as keys onto the keyboard). */
+  readonly pad = new GamepadInput(this.keyboard);
   readonly rig = new CameraRig(this.camera);
   /** The course's scenery (built with it: useCourse), and what holds it, the gate too (taken away with it). */
   road!: Scenery;
@@ -413,7 +417,7 @@ export class Game {
     });
     // The course to start on: the one picked last (main.ts; ?skidpad the practice ground).
     this.useCourse(opts.skidpad ? 'skidpad' : opts.mountain ? 'mountain' : 'highway');
-    this.settings = new SettingsPopup(uiRoot);
+    this.settings = new SettingsPopup(uiRoot, this.pad);
     this.settings.onQuality = (pr) => this.setQuality(pr);
     this.settings.onVolumes = (v) => this.setVolumes(v);
     this.setVolumes(loadVolumes(store));
@@ -1190,6 +1194,7 @@ export class Game {
   }
 
   private frame(dt: number): void {
+    this.pad.poll(); // (real time: its pause button works paused, its calibration in the garage)
     // (quieter in the countdown, down to half past the finish line; real time, the garage too)
     this.music.update(dt, this.flow.phase === 'countdown', this.flow.phase === 'finished');
     this.music.setPaused(this.flow.phase === 'paused');
@@ -1279,12 +1284,17 @@ export class Game {
     return ai.drive(selfStateOf(this.player, aim), seen, this.player.params);
   }
 
+  /** The player's driving: the keys, and the wheel or pad if it drives (padMap.mergeDrive). */
+  private driving(): DriveInput {
+    return mergeDrive(this.keyboard.driving(), this.pad.drive());
+  }
+
   private currentInput(): DriveInput {
     switch (this.flow.phase) {
       case 'racing':
         if (this.bust) return BUSTED; // (the AI's too)
         if (this.aiActive && this.aiDriver && !this.inputOverride) return this.aiInput(this.aiDriver, Infinity);
-        return this.inputOverride ?? this.keyboard.driving();
+        return this.inputOverride ?? this.driving();
       case 'finished':
         // Past the line the AI has the car (beginFinishShow hands it over), rolling on as the rivals do once
         // finished (FINISHED_SPEED: the show's shots follow a car slowing down); without one, braked to a stop.
@@ -1296,7 +1306,7 @@ export class Game {
         // alone at a standstill selects reverse). The nitro stays full for the start, the handbrake off.
         // The AI (if it has the car) plans from GRID_REV.planAhead s before the green, so it has a plan at the green.
         if (this.aiActive && this.aiDriver && !this.inputOverride && this.flow.countdown <= GRID_REV.planAhead) this.aiDrive(this.aiDriver, Infinity);
-        const keys = this.inputOverride ?? this.keyboard.driving();
+        const keys = this.inputOverride ?? this.driving();
         return keys.throttle > 0 ? { ...keys, brake: 1, handbrake: false, nitro: false } : { ...keys, brake: 0, hold: true, handbrake: false, nitro: false };
       }
       default:

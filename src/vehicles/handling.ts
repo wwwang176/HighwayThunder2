@@ -101,6 +101,10 @@ export interface DriveInput {
   handbrake?: boolean;
   /** Nitro asked for (it burns only on the throttle, while there's some: nitro.ts). */
   nitro?: boolean;
+  /** The steering from a wheel or a stick: taken as it is, not smoothed as the keys' (smoothSteer). */
+  analogSteer?: boolean;
+  /** A wheel in direct mode: the front wheels its steering times full lock at any speed (steerAngle's `direct`). */
+  directSteer?: boolean;
 }
 
 export type DriveMode = 'D' | 'R';
@@ -687,9 +691,11 @@ const FOLLOW_FADE_HI = 8; // m/s
  * slide always turns them further than letting go (at speed the input's range
  * is smaller than a slide's angle: it used to correct less than hands off).
  * A partly pressed key blends.
+ * `direct` (a wheel in direct mode: input.directSteer): the input times full lock at any speed, nothing trailing.
  * @param vLat sideways speed of the car's centre, + = to its right
  */
-export function steerAngle(input: number, vLong: number, vLat: number, p: CarParams): number {
+export function steerAngle(input: number, vLong: number, vLat: number, p: CarParams, direct = false): number {
+  if (direct) return Math.max(-1, Math.min(1, input)) * p.maxSteer;
   if (vLong <= 0) return input * p.maxSteer;
   const driver = input * steerRange(vLong, p);
   const fade = Math.min(1, Math.max(0, (vLong - FOLLOW_FADE_LO) / (FOLLOW_FADE_HI - FOLLOW_FADE_LO)));
