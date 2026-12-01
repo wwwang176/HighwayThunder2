@@ -146,8 +146,9 @@ export class TyreChassis {
    * @param steer wheel angle per wheel (rad, + = right)
    * @param drive drive torque per wheel (N·m, + = forward)
    * @param brake brake torque per wheel (N·m)
+   * @param free the driveline's drag per wheel while it is off the ground (the tyre model's freeDrag; none: spins free)
    */
-  step(dt: number, steer: ArrayLike<number>, drive: ArrayLike<number>, brake: ArrayLike<number>): void {
+  step(dt: number, steer: ArrayLike<number>, drive: ArrayLike<number>, brake: ArrayLike<number>, free?: ArrayLike<{ torque: number; floor: number } | undefined>): void {
     const s = this.setup;
     const t = this.body.translation();
     const r = this.body.rotation();
@@ -258,6 +259,7 @@ export class TyreChassis {
         brakeApart: w.front && s.frontBrakeApart,
         longScale: w.longScale,
         dragged: w.dragged,
+        freeDrag: free?.[i],
       });
       w.omega = res.omega;
       w.spin -= res.omega * dt;

@@ -109,6 +109,23 @@ describe('solveWheel', () => {
     expect(r.omega).toBeGreaterThan(10 / R);
   });
 
+  it('wheel in the air, the driveline dragging it (freeDrag): its spin winds down by torque / I a second', () => {
+    const r = solveWheel(base({ Fz: 0, omega: 100, freeDrag: { torque: 120, floor: 10 } }));
+    expect(r.omega).toBeCloseTo(100 - (120 / I) * dt, 6);
+    const back = solveWheel(base({ Fz: 0, omega: -100, freeDrag: { torque: 120, floor: 10 } }));
+    expect(back.omega).toBeCloseTo(-100 + (120 / I) * dt, 6);
+  });
+
+  it('freeDrag winds it down to its floor, never below it, never spinning it up', () => {
+    expect(solveWheel(base({ Fz: 0, omega: 10.2, freeDrag: { torque: 120, floor: 10 } })).omega).toBe(10);
+    expect(solveWheel(base({ Fz: 0, omega: 4, freeDrag: { torque: 120, floor: 10 } })).omega).toBe(4);
+  });
+
+  it('freeDrag does nothing to a wheel on the ground', () => {
+    const o = { vx: 30, omega: 30 / R + 2, driveTorque: 300 };
+    expect(solveWheel(base({ ...o, freeDrag: { torque: 5000, floor: 0 } }))).toEqual(solveWheel(base(o)));
+  });
+
   it('cornering just past the limit at high speed keeps (nearly) peak grip - no sudden drop', () => {
     const v = 55;
     const alphaPeak = DEFAULT_TIRE.slipAnglePeak;

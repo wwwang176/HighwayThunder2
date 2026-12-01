@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { BURNOUT_SPEED, DEFAULT_CAR, driveCommand, smoothSteer, Gearbox, GEAR_TOP_KMH, steerAngle, steerRange, escTargetYawRate, escYawCap, escTorque, effectiveMu, rollInfluenceAt, aeroGripScale, revsFalling, ENGINE_FALL_RATE, heelToeRevs, HEEL_TOE, replaceParams, shuntRevs, SHUNT_RPM, SHUNT_TIME, limiterBounce, LIMITER_BOUNCE_RPM, LIMITER_BOUNCE_HZ, escPowerTrim, ESC_TRIM_FROM, ESC_TRIM_FULL, ESC_TRIM_LEAST, tractionTrim, TRACTION_LEAST, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin, arcadeShare, arcadeEnterFrom, type ArcadeDrift, type DriftAssist } from '../src/vehicles/handling';
 import { withMass } from '../src/vehicles/cars/mass';
+import { freeRevs, freeDrag, FREE_REV_THROTTLE, FREE_WHEEL_FALL } from '../src/vehicles/handling';
 
 const P = DEFAULT_CAR;
 
@@ -318,6 +319,33 @@ describe('the engine winding down', () => {
 
   it('never falls past the target', () => {
     expect(revsFalling(1000, 900, 1)).toBe(900);
+  });
+});
+
+describe('the driven wheels off the ground (freeRevs, freeDrag)', () => {
+  it('off the throttle the engine lets go of the spinning wheels: its revs the car\'s own speed\'s', () => {
+    expect(freeRevs(7000, 900, 0)).toBe(900);
+    // (flying along, the car's speed holds them: a jump's revs as they were)
+    expect(freeRevs(4000, 4000, 0)).toBe(4000);
+  });
+
+  it('on the throttle, the wheels\'; between, part way', () => {
+    expect(freeRevs(7000, 900, 1)).toBe(7000);
+    expect(freeRevs(7000, 900, FREE_REV_THROTTLE)).toBe(7000);
+    const half = freeRevs(7000, 900, FREE_REV_THROTTLE / 2);
+    expect(half).toBeGreaterThan(900);
+    expect(half).toBeLessThan(7000);
+  });
+
+  it('the drag winds a spun-up wheel down as FREE_WHEEL_FALL of engine revs a second, to the idle\'s or the car\'s speed', () => {
+    const p = { ...DEFAULT_CAR };
+    const g = new Gearbox();
+    const ratio = g.ratio(g.gear, p);
+    const d = freeDrag(g, p, 0, 0);
+    expect(d.torque / p.wheelInertia).toBeCloseTo((FREE_WHEEL_FALL * 2 * Math.PI) / 60 / ratio, 6);
+    expect(d.floor).toBeCloseTo((p.idleRpm * 2 * Math.PI) / 60 / ratio, 6);
+    expect(freeDrag(g, p, 20, 0).floor).toBeCloseTo(20 / p.wheelRadius, 6);
+    expect(freeDrag(g, p, 0, 1).torque).toBe(0);
   });
 });
 
