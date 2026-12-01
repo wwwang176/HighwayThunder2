@@ -13,7 +13,8 @@ import { HEADLIGHTS } from '../vehicles/headlight';
 import { BodyInstances } from '../render/bodyInstances';
 import type { Plan } from '../ai/planner';
 import type GUI from 'lil-gui';
-import { MAX_FRAME_DT, MAX_SUBSTEPS, PHYSICS_DT, RESET_SPEED, ROAD_LENGTH, type VehicleKind } from '../config';
+import { MAX_FRAME_DT, MAX_SUBSTEPS, PHYSICS_DT, RAIL_D, RESET_SPEED, ROAD_LENGTH, type VehicleKind } from '../config';
+import { airTime, JUMP_SHOW, JumpShow, jumpRecoverScale } from './jumpShow';
 import { Centerline, randomRoad, STRAIGHT_ROAD } from '../road/centerline';
 import { boxToFrame, OUR_FRAME, RoadFrame, useRoad } from '../road/frame';
 import { Sound, IMPACT_PEAK, type SkidSource } from '../audio/sound';
@@ -317,6 +318,23 @@ export class Game {
   private bustPutBackAt = -Infinity;
   /** Real seconds (racing) since that put-back: the race easing back up to full speed (bustRecoverScale). */
   private bustRecover = Infinity;
+  /** A jump's show (jumpShow: the car flying, slowed down, a low shot of it); none: null. */
+  private jump: JumpShow | null = null;
+  /** Real seconds (racing) since a jump's show ended, and how fast the race ran then: eased back up (jumpRecoverScale). */
+  private jumpRecover = Infinity;
+  private jumpFrom = 1;
+  /** Race seconds till another jump's show may start. */
+  private jumpCool = 0;
+  /** The player's centre over the ground on its wheels (m): where it comes down to (airTime). */
+  private restHeight = 0.5;
+  /** When (simTime) the player's body last touched anything; and how long (race s) it has been up, touching nothing. */
+  private playerTouchAt = -Infinity;
+  private upFor = 0;
+
+  /** The player's car up: no wheel down, its body touching nothing (on its roof, against a wall: down). */
+  private get playerUp(): boolean {
+    return this.player.airborne && this.simTime - this.playerTouchAt > PHYSICS_DT * 1.5;
+  }
   private aiTraffic: TrafficBox[] = [];
   /** The traffic's bodies, drawn instanced. */
   private bodies!: BodyInstances;
@@ -968,6 +986,10 @@ export class Game {
     this.bust = null; // (a new race, or back to the garage, mid-bust: no put-back left to come)
     this.bustPutBackAt = -Infinity;
     this.bustRecover = Infinity;
+    this.jump = null; // (and mid-jump: none of its show left)
+    this.jumpRecover = Infinity;
+    this.jumpCool = 0;
+    this.upFor = 0;
     this.contactSoundAt.clear();
     // A new road each race (and on the title's road too).
     this.roadLine = this.skidpad ? skidpadRoad() : this.mountain ? mountainRoad(Math.random) : randomRoad(Math.random, ROAD_LENGTH);
@@ -1020,6 +1042,55 @@ export class Game {
     return this.bust !== null && (this.flow.phase === 'racing' || this.flow.phase === 'paused');
   }
 
+  /** A jump's show on (or paused in it: its camera held where it is). */
+  private get jumping(): boolean {
+    return this.jump !== null && (this.flow.phase === 'racing' || this.flow.phase === 'paused');
+  }
+
+  /** The ground under (x, z), found anywhere (the jump's: where the car comes down, its shots' far ends); none: flat. */
+  private readonly jumpGround = (x: number, z: number): number => this.road.groundAt?.(x, z) ?? 0;
+
+  /**
+   * The jump's show, if due: the player's car every wheel off the ground (flying off a crest, a crash's tumble) and
+   * foreseen to stay up JUMP_SHOW.minAir s or more, the race on, no other show on - a shot of it planned (JumpShow.plan:
+   * none clear of the ground, none). Its height on its wheels kept as it drives (where it comes down to).
+   */
+  private maybeJump(play: number): void {
+    this.jumpCool = Math.max(0, this.jumpCool - play);
+    const car = this.player;
+    const c = car.body.translation();
+    if (car.grounded() === 1) this.restHeight = c.y - (this.road.groundAt?.(c.x, c.z, car.s) ?? 0);
+    this.upFor = this.playerUp ? this.upFor + play : 0;
+    if (this.jump || this.bust || this.introOn || this.jumpCool > 0 || this.flow.phase !== 'racing' || this.upFor < JUMP_SHOW.confirm) return;
+    const v = car.body.linvel();
+    const air = airTime(c, v, this.jumpGround, this.restHeight);
+    if (air < JUMP_SHOW.minAir) return;
+    // The side shot's spots: beside the road (on it, within its edges: never behind its rails) well along what the
+    // show will see of the flight (by where it lands it was too far off at speed: never picked).
+    const s = car.s + Math.hypot(v.x, v.z) * Math.min(air, JUMP_SHOW.seconds * JUMP_SHOW.scale) * JUMP_SHOW.sideAlong;
+    const roadside = ([1, -1] as const).map((side) => {
+      const edge = this.mountain ? roadEdges(this.roadLine).at(s, side) : RAIL_D;
+      const w = this.roadLine.toWorld(s, side * (edge - 1));
+      return { x: w.x, y: 0, z: w.z };
+    });
+    const game = this; // (the car as drawn: the player's, whichever it is now)
+    const seen = { get position() { return game.player.mesh.position; }, get airborne() { return game.playerUp; } };
+    this.jump = JumpShow.plan(this.camera, seen, c, v, air, this.jumpGround, roadside);
+    if (!this.jump) this.jumpCool = 0.3; // (none clear: looked at again a moment on, not every frame)
+  }
+
+  /** The jump's show over: back to the chase camera (shaken if it came down), the race eased back up to full speed. */
+  private endJump(): void {
+    const j = this.jump;
+    if (!j) return;
+    this.jumpFrom = j.timeScale;
+    this.jumpRecover = 0;
+    this.jumpCool = JUMP_SHOW.cooldown;
+    this.jump = null;
+    this.rig.snap();
+    if (j.landed) this.rig.shake({ dir: { x: 0, y: 1, z: 0 }, amplitude: 0.22, frequency: 11, seconds: 0.4, wave: 'noise' });
+  }
+
   tryReset(): void {
     // (busted: hands off till its own put-back - R in its slow motion put the car back twice)
     if (!this.flow.canReset() || this.bust) return;
@@ -1028,6 +1099,7 @@ export class Game {
 
   /** The player put back on the road (R; a bust's end): somewhere clear, at RESET_SPEED. */
   private putBack(): void {
+    this.jump = null; // (put back mid-jump: its show over, no shake)
     if (this.mountain) {
       this.putBackOnMountain();
       this.flow.markReset();
@@ -1220,10 +1292,18 @@ export class Game {
       this.bustRecover = 0;
     }
     const busted = bust && !bust.done ? bust : null;
-    const recovering = racing && !busted ? bustRecoverScale(this.bustRecover) : 1;
+    // A jump's show: slowed down on real time while the race is on (a pause holds it), then eased back up. (Past the
+    // line, out of the race: dropped.)
+    if (!racing && this.flow.phase !== 'paused') this.jump = null;
+    const jump = racing && !busted ? this.jump : null;
+    if (racing) this.jumpRecover += dt;
+    jump?.step(dt);
+    if (jump?.done) this.endJump();
+    const jumped = racing && !busted ? (this.jump ? this.jump.timeScale : jumpRecoverScale(this.jumpRecover, this.jumpFrom)) : 1;
+    const recovering = racing && !busted ? bustRecoverScale(this.bustRecover) * jumped : 1;
     const play = dt * (show ? show.timeScale : busted ? busted.timeScale : (TIME_SCALE[this.flow.phase] ?? 1) * recovering);
     this.sound.setTimeScale(dt > 0 ? play / dt : 1); // (the engines slow with it; a pause leaves it as it was)
-    // (and quieter with a bust's slow motion, down to half - slowed down it sounds ugly; a pause leaves it as it was)
+    // (and quieter with a bust's slow motion, or a jump's, down to half - slowed down it sounds ugly; a pause leaves it as it was)
     if (this.flow.phase !== 'paused') this.sound.setDuck(busted ? bustVolume(busted.timeScale) : racing ? bustVolume(recovering) : 1);
     if (play > 0 && !this.freeze) {
       this.accumulator += play;
@@ -1235,6 +1315,7 @@ export class Game {
       }
       if (steps === MAX_SUBSTEPS) this.accumulator = 0;
     }
+    if (racing) this.maybeJump(play);
     document.body.classList.toggle('game-paused', this.flow.phase === 'paused'); // (the HUD's CSS animations too)
     this.render(play, this.accumulator / PHYSICS_DT);
   }
@@ -1371,6 +1452,7 @@ export class Game {
     if (this.introOn) for (const [car, decel] of this.intro!.braking()) car.brakeLoad(decel, dt);
     this.physics.step((a, b, n) => this.onContact(a, b, n));
     this.physics.touches((t) => {
+      if (t.a.type === 'player' || t.b.type === 'player') this.playerTouchAt = this.simTime; // (a jump's: up, touching nothing)
       // None off a car's underside on the ground (its nose dipping onto the road under hard braking threw them);
       // its roof or side on it (rolled over), yes.
       const ground = (t.a.type === 'static' || t.b.type === 'static') && Math.abs(t.normal.y) > 0.7; // (a rail's side: across)
@@ -1483,6 +1565,8 @@ export class Game {
         if (!this.bust && bustAllowed(this.flow.phase, rel * 3.6, this.simTime - this.bustPutBackAt)) {
           this.bust = new BustShow(this.camera, this.player);
           this.bustRecover = Infinity; // (busted again easing back up: its own slow motion from full speed)
+          this.jump = null; // (busted in a jump's show: the bust's instead)
+          this.jumpRecover = Infinity;
           this.police?.pullOver(police.id);
         }
         return;
@@ -1600,7 +1684,7 @@ export class Game {
     const yaw = Math.atan2(BLUR_V.x, BLUR_V.z);
     if (look !== this.blurLook) this.camYaw = null; // (the cut: no turn)
     this.blurLook = look;
-    const shot = this.flow.phase === 'title' || this.flow.phase === 'intro' || (this.flow.phase === 'finished' && this.finishShow !== null) || this.busting;
+    const shot = this.flow.phase === 'title' || this.flow.phase === 'intro' || (this.flow.phase === 'finished' && this.finishShow !== null) || this.busting || this.jumping;
     if (play > 0) {
       const v = this.player.body.linvel();
       let share = 1;
@@ -2043,6 +2127,7 @@ export class Game {
     if (this.introOn) this.intro!.placeCamera();
     else if (show) show.placeCamera();
     else if (this.busting) this.bust!.placeCamera();
+    else if (this.jumping) this.jump!.placeCamera();
     else if (this.hoodCam && look === 'ahead') this.rig.updateHood(this.player.mesh, this.player.hoodEye, this.player.speed, this.player.params.maxSpeed);
     else this.rig.update(play, p, this.player.worldYaw, this.player.body.linvel(), this.player.speed, this.player.params.maxSpeed, look);
     // The camera kept clear of the scenery's ground (Scenery.groundAt: the mountain's rock and hillside, the highway's
@@ -2053,7 +2138,7 @@ export class Game {
     // instead, the side looks were pulled in to the edge on the narrow road where no rock was too.)
     const scene = this.road;
     if (scene.groundAt) {
-      const shot = this.introOn || !!show || this.busting;
+      const shot = this.introOn || !!show || this.busting || this.jumping;
       const A = shot ? CAMERA_SHOT : CAMERA_ARM;
       const c = this.player.body.translation();
       const pivot = { x: c.x, y: c.y + A.pivot, z: c.z };

@@ -224,8 +224,13 @@ export class PlayerCar {
   private driftIn = false;
   private driftArm = 0;
 
+  /** Every wheel off the ground (last step): flying - off a crest, or a crash's tumble (on its roof too). */
+  get airborne(): boolean {
+    return this.grounded() === 0;
+  }
+
   /** Its wheels on the ground (0..1: their share, last step). */
-  private grounded(): number {
+  grounded(): number {
     let n = 0;
     for (const w of this.wheels) if (w.inContact) n++;
     return n / this.wheels.length;
