@@ -85,7 +85,7 @@ describe('the jump\'s slow motion', () => {
     expect(jumpRecoverScale(JUMP_SHOW.back / 2, 0.8)).toBeGreaterThan(0.8);
   });
 
-  it('the player\'s engine down to JUMP_SHOW.engine (half) as slowed, by how far slowed', () => {
+  it('every engine down to JUMP_SHOW.engine (half) as slowed, by how far slowed', () => {
     expect(JUMP_SHOW.engine).toBe(0.5);
     expect(jumpEngineVolume(1)).toBe(1);
     expect(jumpEngineVolume(JUMP_SHOW.scale)).toBeCloseTo(JUMP_SHOW.engine);
