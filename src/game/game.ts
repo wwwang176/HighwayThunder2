@@ -1086,6 +1086,7 @@ export class Game {
     const seen = { get position() { return game.player.mesh.position; }, get airborne() { return game.playerUp; } };
     this.jump = JumpShow.plan(this.camera, seen, c, v, air, this.jumpGround, roadside);
     if (!this.jump) this.jumpCool = 0.3; // (none clear: looked at again a moment on, not every frame)
+    else this.sound.jumpImpact(); // (its slow motion begun with a deep impact, as the finish line's)
   }
 
   /** The jump's show over: back to the chase camera (shaken if it came down), the race eased back up to full speed. */

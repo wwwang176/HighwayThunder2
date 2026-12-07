@@ -88,6 +88,8 @@ const BEAT_FADE = 1;
 /** The green's impact played this slow: deeper (its tail rings on). */
 const GO_RATE = 0.7;
 const FINISH_IMPACT_VOLUME = 2.5;
+/** The jump's show (its slow motion) going on: the finish's impact played this slow - a little deeper (the user's call). */
+const JUMP_IMPACT_RATE = 0.85;
 const CLICK_VOLUME = 0.25;
 /** The impact's loudest this far (s) into it (its hit at once: the 50 ms after). */
 export const IMPACT_PEAK = 0.05;
@@ -482,6 +484,11 @@ export class Sound {
   /** Over the finish line: from the impact's loudest (no time ahead of it). */
   finishImpact(): void {
     this.cue('impact', FINISH_IMPACT_VOLUME, 1, IMPACT_PEAK);
+  }
+
+  /** The jump's show on (the race slowing down): the finish's impact, a little slower and deeper, from its loudest. */
+  jumpImpact(): void {
+    this.cue('impact', FINISH_IMPACT_VOLUME, JUMP_IMPACT_RATE, IMPACT_PEAK);
   }
 
   /**
