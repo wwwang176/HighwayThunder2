@@ -37,7 +37,7 @@ export const DEFAULT_CAMERA: CameraParams = {
   bobHz: 4,
   bobHzPerKmh: 0.12,
   bobHzMax: 25,
-  hoodBob: 0.005, // (0.5 cm, the user's call)
+  hoodBob: 0.0025, // (0.25 cm, the user's call)
 };
 
 export function wrapAngle(a: number): number {

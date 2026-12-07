@@ -59,8 +59,8 @@ describe('the hood camera\'s bob', () => {
     return out;
   };
 
-  it('up and down at speed, within hoodBob (0.5 cm, the user\'s call)', () => {
-    expect(DEFAULT_CAMERA.hoodBob).toBe(0.005);
+  it('up and down at speed, within hoodBob (0.25 cm, the user\'s call)', () => {
+    expect(DEFAULT_CAMERA.hoodBob).toBe(0.0025);
     const h = heights(250);
     expect(Math.max(...h.map(Math.abs))).toBeLessThanOrEqual(DEFAULT_CAMERA.hoodBob + 1e-9);
     expect(Math.max(...h) - Math.min(...h)).toBeGreaterThan(DEFAULT_CAMERA.hoodBob / 2);
