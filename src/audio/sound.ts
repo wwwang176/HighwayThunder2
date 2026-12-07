@@ -266,7 +266,7 @@ export class Sound {
     this.engineBus.gain.value = ENGINE_VOLUME * this.engineLevel;
     this.engineBus.connect(this.master);
     this.othersBus = ctx.createGain();
-    this.othersBus.gain.value = OTHERS_VOLUME;
+    this.othersBus.gain.value = OTHERS_VOLUME * this.engineLevel;
     this.othersBus.connect(this.master);
     // The tyre squeal and the nitro's hiss: their loops running from the start, silent until called for.
     this.skidGain = ctx.createGain();
@@ -645,12 +645,14 @@ export class Sound {
     if (this.ctx) this.duck.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
   }
 
-  /** The player's engine at `level` of its loudness (a jump's slow motion: quieter still), 1 otherwise. */
+  /** Every engine (the player's, the others') at `level` of its loudness (a jump's slow motion: quieter still), 1 otherwise. */
   setEngineLevel(level: number): void {
     const v = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 1;
     if (v === this.engineLevel) return; // (set only on a change, as setDuck)
     this.engineLevel = v;
-    if (this.ctx) this.engineBus.gain.setTargetAtTime(v * ENGINE_VOLUME, this.ctx.currentTime, 0.03);
+    if (!this.ctx) return;
+    this.engineBus.gain.setTargetAtTime(v * ENGINE_VOLUME, this.ctx.currentTime, 0.03);
+    this.othersBus.gain.setTargetAtTime(v * OTHERS_VOLUME, this.ctx.currentTime, 0.03);
   }
 
   /** How fast the race's time runs (1: as it is; the finish's slow motion below): every engine pitched by it. */

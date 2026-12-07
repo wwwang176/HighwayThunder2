@@ -1315,7 +1315,7 @@ export class Game {
     this.sound.setTimeScale(dt > 0 ? play / dt : 1); // (the engines slow with it; a pause leaves it as it was)
     // (and quieter with a bust's slow motion, or a jump's, down to half - slowed down it sounds ugly; a pause leaves it as it was)
     if (this.flow.phase !== 'paused') this.sound.setDuck(busted ? bustVolume(busted.timeScale) : racing ? bustVolume(recovering) : 1);
-    // (and its own engine half as loud again in a jump's, the user's call)
+    // (and every engine half as loud again in a jump's, the user's call)
     if (this.flow.phase !== 'paused') this.sound.setEngineLevel(jumpEngineVolume(jumped));
     if (play > 0 && !this.freeze) {
       this.accumulator += play;

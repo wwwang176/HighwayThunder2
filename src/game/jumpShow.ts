@@ -30,7 +30,7 @@ export const JUMP_SHOW = {
   height: 0.5,
   /** The side shot this far (share) along the flight the show sees: the car flies at it, then past it. */
   sideAlong: 0.7,
-  /** The player's engine this loud at its slowest (the user's call: half - on top of the race's sound turned down). */
+  /** Every engine (the player's, the others') this loud at its slowest (the user's call: half - on top of the race's sound turned down). */
   engine: 0.5,
 };
 const G = 9.81;
@@ -83,7 +83,7 @@ export function jumpRecoverScale(t: number, from: number): number {
   return THREE.MathUtils.lerp(from, 1, THREE.MathUtils.smoothstep(t, 0, JUMP_SHOW.back));
 }
 
-/** How loud the player's engine is with the race running at `timeScale` in a jump's show: down to JUMP_SHOW.engine as slowed. */
+/** How loud every engine is with the race running at `timeScale` in a jump's show: down to JUMP_SHOW.engine as slowed. */
 export function jumpEngineVolume(timeScale: number): number {
   const k = THREE.MathUtils.clamp((1 - timeScale) / (1 - JUMP_SHOW.scale), 0, 1);
   return THREE.MathUtils.lerp(1, JUMP_SHOW.engine, k);
