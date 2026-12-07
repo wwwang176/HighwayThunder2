@@ -62,11 +62,12 @@ describe('a tyre\'s squeal by its slip (squealOf)', () => {
 describe('a car\'s tyres heard nearing their limit, not sliding (gripSqueal)', () => {
   const g = (grip: number, o: Partial<Parameters<typeof gripSqueal>[0][number]> = {}) => ({ inContact: true, sliding: false, grip, omega: at(100), r, ...o });
 
-  it('none under GRIP_SQUEAL.from of the grip, rising to a little slip\'s squeal (SQUEAL.low) at all of it', () => {
+  it('none under GRIP_SQUEAL.from of the grip, rising to GRIP_SQUEAL.top (half a full squeal) at all of it', () => {
+    expect(GRIP_SQUEAL.top).toBe(0.5);
     expect(gripSqueal([g(GRIP_SQUEAL.from - 0.01)])).toBe(0);
-    expect(gripSqueal([g((GRIP_SQUEAL.from + 1) / 2)])).toBeCloseTo(SQUEAL.low / 2);
-    expect(gripSqueal([g(1)])).toBeCloseTo(SQUEAL.low);
-    expect(gripSqueal([g(0.2), g(1)])).toBeCloseTo(SQUEAL.low); // (its hardest-worked tyre's)
+    expect(gripSqueal([g((GRIP_SQUEAL.from + 1) / 2)])).toBeCloseTo(GRIP_SQUEAL.top / 2);
+    expect(gripSqueal([g(1)])).toBeCloseTo(GRIP_SQUEAL.top);
+    expect(gripSqueal([g(0.2), g(1)])).toBeCloseTo(GRIP_SQUEAL.top); // (its hardest-worked tyre's)
   });
 
   it('none sliding (heard by its slip), off the ground, or barely rolling', () => {
