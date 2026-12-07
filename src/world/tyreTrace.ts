@@ -28,6 +28,20 @@ export function squealOf(slip: number): number {
   return Math.max(low, Math.min(1, Math.max(0, (slip - S.start) / (S.full - S.start))));
 }
 
+/**
+ * A tyre nearing its limit, not sliding yet (its contact patch's tail slipping: a real one squeals before it slides -
+ * the user's call): none under `from` of its grip used, rising to a little slip's squeal (SQUEAL.low) at all of it, on
+ * into the slip's as it slides. None rolling under `fromKmh`.
+ */
+export const GRIP_SQUEAL = { from: 0.7, fromKmh: 5 };
+
+/** A car's tyres nearing their limit, as heard (0..1): its hardest-worked rolling tyre's; 0: none. */
+export function gripSqueal(wheels: readonly Pick<ChassisWheel, 'inContact' | 'sliding' | 'grip' | 'omega' | 'r'>[]): number {
+  let g = 0;
+  for (const w of wheels) if (w.inContact && !w.sliding && Math.abs(w.omega * w.r) * 3.6 >= GRIP_SQUEAL.fromKmh) g = Math.max(g, w.grip);
+  return SQUEAL.low * Math.min(1, Math.max(0, (g - GRIP_SQUEAL.from) / (1 - GRIP_SQUEAL.from)));
+}
+
 /** A car's tyres braking under the ABS, as heard (0..1): ABS_TRACE.squeal at most - its fastest such tyre's; 0: none at work. */
 export function absSqueal(wheels: readonly Pick<ChassisWheel, 'inContact' | 'absWorking' | 'omega' | 'r'>[]): number {
   let t = 0;

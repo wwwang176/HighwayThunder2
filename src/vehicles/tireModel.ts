@@ -93,6 +93,8 @@ export interface WheelOut {
   slip: number; // slip speed at the contact patch (m/s), for sound / marks
   /** The ABS let the brake off this step (WheelIn.abs): the tyre at its limit braking (its marks and smoke, faint). */
   abs?: boolean;
+  /** The share of its grip it uses (0..1; sliding all of it, off the ground none): heard nearing its limit. */
+  grip?: number;
 }
 
 /**
@@ -143,7 +145,7 @@ export function solveWheel(w: WheelIn): WheelOut {
     let free = applyBrake(w.omega + (w.driveTorque / I) * dt, w.brakeTorque, I, dt);
     const fd = w.freeDrag;
     if (fd && Math.abs(free) > fd.floor) free = Math.sign(free) * Math.max(fd.floor, Math.abs(free) - (fd.torque / I) * dt);
-    return { Fx: 0, Fy: 0, omega: free, sliding: false, slip: 0, abs: false };
+    return { Fx: 0, Fy: 0, omega: free, sliding: false, slip: 0, abs: false, grip: 0 };
   }
 
   // --- grip attempt -------------------------------------------------------
@@ -213,7 +215,7 @@ export function solveWheel(w: WheelIn): WheelOut {
           abs = true;
         } else if (asked > circle) {
           const k = circle / asked;
-          return { Fx: fx * k, Fy: FyReq * k, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy), abs: true };
+          return { Fx: fx * k, Fy: FyReq * k, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy), abs: true, grip: circle / limitAt(fx) };
         }
       }
     }
@@ -226,7 +228,9 @@ export function solveWheel(w: WheelIn): WheelOut {
   const req = w.brakeApart ? Math.abs(FxReq) : Math.hypot(FxReq, FyReq);
 
   if (req <= limit) {
-    return { Fx: FxReq, Fy: FyReq, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy), abs };
+    // (braking apart, its cornering force too: the larger of the two)
+    const grip = limit > 0 ? Math.min(1, Math.max(req, Math.abs(FyReq)) / limit) : 0;
+    return { Fx: FxReq, Fy: FyReq, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy), abs, grip };
   }
 
   // --- sliding --------------------------------------------------------------
@@ -250,5 +254,5 @@ export function solveWheel(w: WheelIn): WheelOut {
   const before = w.omega - omegaRoll;
   const after = omega - omegaRoll;
   if (Math.abs(before) * R > t.regripSpeed && Math.sign(before) !== Math.sign(after)) omega = omegaRoll;
-  return { Fx, Fy, omega, sliding: true, slip: Math.hypot(omega * R - w.vx, w.vy), abs };
+  return { Fx, Fy, omega, sliding: true, slip: Math.hypot(omega * R - w.vx, w.vy), abs, grip: 1 };
 }

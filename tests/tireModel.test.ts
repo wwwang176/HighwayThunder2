@@ -147,6 +147,25 @@ describe('solveWheel', () => {
   });
 });
 
+describe('the share of its grip a tyre uses (WheelOut.grip)', () => {
+  const v = 30, alpha = (k: number) => v * Math.tan(DEFAULT_TIRE.slipAnglePeak * k);
+
+  it('rolling, more the harder it corners: about none straight on, about half at half the peak slip angle', () => {
+    expect(solveWheel(base({ vx: v, omega: v / R })).grip).toBeLessThan(0.05);
+    const half = solveWheel(base({ vx: v, vy: alpha(0.5), omega: v / R })).grip!;
+    const most = solveWheel(base({ vx: v, vy: alpha(0.9), omega: v / R })).grip!;
+    expect(half).toBeGreaterThan(0.4);
+    expect(half).toBeLessThan(0.6);
+    expect(most).toBeGreaterThan(half);
+    expect(most).toBeLessThanOrEqual(1);
+  });
+
+  it('all of it sliding; none off the ground', () => {
+    expect(solveWheel(base({ vx: v, omega: 0, brakeTorque: 3000 })).grip).toBe(1);
+    expect(solveWheel(base({ Fz: 0, vx: v, omega: v / R })).grip).toBe(0);
+  });
+});
+
 describe('front tyres braking apart (brakeApart)', () => {
   // Locked under a hard brake at 50 m/s, the tyre slipping sideways at the cornering force's peak angle.
   const locked = (brakeApart: boolean) =>

@@ -89,7 +89,7 @@ import { surfaceMesh } from '../road/surface';
 import { SkidMarks } from '../world/skidMarks';
 import { Sparks } from '../world/sparks';
 import { smokeKick, smokeLightFromSpot, TireSmoke } from '../world/tireSmoke';
-import { absSqueal, squealOf, tyreTrace } from '../world/tyreTrace';
+import { absSqueal, gripSqueal, squealOf, tyreTrace } from '../world/tyreTrace';
 import { GameFlow, picksCars, type Phase } from './gameState';
 import { FINISHED_SPEED, GRID_REV, gridRevStart, gridRevStep, PLAYER_BOX_ID, RaceView, RIVAL_COLORS, Rivals } from './rivals';
 import { Police } from './police';
@@ -127,8 +127,11 @@ const TRAFFIC_AWAKE = 120;
 // 200 m before that: some 46 cars in full)
 /** Another car's tyres smoke only this near the player (m). */
 const SMOKE_RANGE = 100;
-/** A car's tyres as heard (0..1 of a full squeal): sliding, by their slip (squealOf); braking under the ABS (absSqueal). */
-const heardSqueal = (car: PlayerCar): number => Math.max(squealOf(car.maxSlip), absSqueal(car.wheels));
+/**
+ * A car's tyres as heard (0..1 of a full squeal): sliding, by their slip (squealOf); nearing their limit, quietly
+ * (gripSqueal); braking under the ABS (absSqueal).
+ */
+const heardSqueal = (car: PlayerCar): number => Math.max(squealOf(car.maxSlip), gripSqueal(car.wheels), absSqueal(car.wheels));
 const HOLD: DriveInput = { throttle: 0, brake: 0, steer: 0, hold: true };
 const ROLL_OUT: DriveInput = { throttle: 0, brake: 0.35, steer: 0 };
 /** Busted (its slow motion): hands off. */

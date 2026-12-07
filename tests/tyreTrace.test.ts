@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ABS_TRACE, absSqueal, SQUEAL, squealOf, tyreTrace } from '../src/world/tyreTrace';
+import { ABS_TRACE, absSqueal, GRIP_SQUEAL, gripSqueal, SQUEAL, squealOf, tyreTrace } from '../src/world/tyreTrace';
 
 const r = 0.33;
 const wheel = (o: Partial<Parameters<typeof tyreTrace>[0]>) => ({ inContact: true, sliding: false, slip: 0, absWorking: false, omega: 0, r, ...o });
@@ -56,6 +56,21 @@ describe('a tyre\'s squeal by its slip (squealOf)', () => {
       expect(squealOf(s)).toBeGreaterThanOrEqual(was - 1e-12);
       was = squealOf(s);
     }
+  });
+});
+
+describe('a car\'s tyres heard nearing their limit, not sliding (gripSqueal)', () => {
+  const g = (grip: number, o: Partial<Parameters<typeof gripSqueal>[0][number]> = {}) => ({ inContact: true, sliding: false, grip, omega: at(100), r, ...o });
+
+  it('none under GRIP_SQUEAL.from of the grip, rising to a little slip\'s squeal (SQUEAL.low) at all of it', () => {
+    expect(gripSqueal([g(GRIP_SQUEAL.from - 0.01)])).toBe(0);
+    expect(gripSqueal([g((GRIP_SQUEAL.from + 1) / 2)])).toBeCloseTo(SQUEAL.low / 2);
+    expect(gripSqueal([g(1)])).toBeCloseTo(SQUEAL.low);
+    expect(gripSqueal([g(0.2), g(1)])).toBeCloseTo(SQUEAL.low); // (its hardest-worked tyre's)
+  });
+
+  it('none sliding (heard by its slip), off the ground, or barely rolling', () => {
+    expect(gripSqueal([g(1, { sliding: true }), g(1, { inContact: false }), g(1, { omega: at(GRIP_SQUEAL.fromKmh - 1) })])).toBe(0);
   });
 });
 
