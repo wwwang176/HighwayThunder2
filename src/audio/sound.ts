@@ -93,14 +93,13 @@ const WIND_VOLUME = 0.3;
 /** The rivals' wind (wind.ts WINDS), full within its reference distance: this loud on top of its distance and speed. */
 const WIND_OTHERS_VOLUME = 0.3;
 
-/** A car whose tyres may squeal: where it is, its strongest sliding tyre's slip (m/s). */
+/** A car whose tyres may squeal: where it is, how loud (0..1 of a full squeal: world/tyreTrace squealOf, absSqueal). */
 export interface SkidSource {
   pos: { x: number; y: number; z: number };
-  slip: number;
+  squeal: number;
 }
 
-/** The squeal's loudness for a slip (m/s): from 1.5, full at 11.5. */
-const squeal = (slip: number): number => Math.min(1, Math.max(0, (slip - 1.5) / 10));
+const unit = (x: number): number => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0);
 /**
  * A backfire's pop (cut from crackles brought to -16 LUFS): the player's; another car's within BACKFIRE_REF m
  * (fading beyond it, inversely with distance, as the engines), none past BACKFIRE_RANGE m.
@@ -314,19 +313,18 @@ export class Sound {
   }
 
   /**
-   * The player's tyres' slip, m/s (its strongest sliding tyre's; 0 gripping): the squeal from 1.5 m/s, full at 11.5,
-   * pitched with the race's time. Silent without its recording.
+   * The player's tyres' squeal (0..1 of a full one: world/tyreTrace squealOf, absSqueal), pitched with the race's
+   * time. Silent without its recording.
    */
-  setSkid(slip: number): void {
+  setSkid(squeal: number): void {
     if (!this.ctx || !this.running) return;
-    const g = squeal(slip) * SKID_VOLUME;
-    this.skidGain.gain.setTargetAtTime(Number.isFinite(g) ? g : 0, this.ctx.currentTime, 0.04);
+    this.skidGain.gain.setTargetAtTime(unit(squeal) * SKID_VOLUME, this.ctx.currentTime, 0.04);
     if (this.skidLoop) this.skidLoop.playbackRate.value = this.timeScale;
   }
 
   /**
-   * The other cars' tyres (`sources`, one voice each, kept by its place in the list): each squeals as the player's does
-   * on its slip, heard from `ear` as the engines are (panned, full within SKID_OTHERS_REF m, fading with distance;
+   * The other cars' tyres (`sources`, one voice each, kept by its place in the list): each squealing as loud as it
+   * says, heard from `ear` as the engines are (panned, full within SKID_OTHERS_REF m, fading with distance;
    * none past SKID_OTHERS_RANGE), pitched with the race's time. Each its own loop of the squeal (from its own random
    * point, so two never sound as one). `active` false: all silent. Silent without the recording.
    */
@@ -339,7 +337,7 @@ export class Sound {
       let gain = 0;
       if (active && s) {
         const d = Math.hypot(s.pos.x - ear.px, s.pos.y - ear.py, s.pos.z - ear.pz);
-        if (d <= SKID_OTHERS_RANGE) gain = squeal(s.slip) * SKID_OTHERS_VOLUME * inverseDistanceGain(d, SKID_OTHERS_REF, SKID_OTHERS_ROLLOFF);
+        if (d <= SKID_OTHERS_RANGE) gain = unit(s.squeal) * SKID_OTHERS_VOLUME * inverseDistanceGain(d, SKID_OTHERS_REF, SKID_OTHERS_ROLLOFF);
         if (gain > 0) equalPowerMono(azimuthDeg(s.pos.x, s.pos.y, s.pos.z, ear), gain, SKID_PAN);
       }
       // (none, or a NaN from a body the physics blew up on: silent - a NaN set on a gain throws)
