@@ -2,22 +2,22 @@ import * as THREE from 'three';
 import type { ChassisWheel } from '../vehicles/tyreChassis';
 
 /**
- * A tyre braking under the ABS (rolling at its limit - not sliding): faint marks, a little smoke and a faint squeal,
- * the user's call (a real one leaves light marks on a hard stop). None under `from` km/h, rising to `mark` (of a full
- * skid's) and `smoke` (the smoke's slip, m/s: TireSmoke puffs from 3) at `full` km/h. Its squeal (of a full squeal's
- * loudness) on its own, louder and lower: none under `squealFrom` km/h, `squeal` at `squealFull` (the user's call - as
- * the marks', a stop from 100 km/h was all but silent).
+ * A tyre braking under the ABS (rolling at its limit - not sliding): faint marks and a little smoke, the user's call (a
+ * real one leaves light marks on a hard stop). None under `from` km/h, rising to `mark` (of a full skid's) and `smoke`
+ * (the smoke's slip, m/s: TireSmoke puffs from 3) at `full` km/h. Its squeal (of a full squeal's loudness) on its own:
+ * none under `squealFrom` km/h, `squeal` at `squealFull` - as loud as a full slide (the user's call: faint, as the
+ * marks, a stop from 100 km/h was all but silent).
  */
-export const ABS_TRACE = { from: 50, full: 200, mark: 0.25, smoke: 4.5, squeal: 0.45, squealFrom: 30, squealFull: 150 };
+export const ABS_TRACE = { from: 50, full: 200, mark: 0.25, smoke: 4.5, squeal: 1, squealFrom: 30, squealFull: 150 };
 
 /** How much of ABS_TRACE's marks and smoke a tyre braking under the ABS at `speed` m/s shows (0..1). */
 const absShare = (speed: number): number => THREE.MathUtils.smoothstep(Math.abs(speed) * 3.6, ABS_TRACE.from, ABS_TRACE.full);
 
 /**
  * A sliding tyre's squeal (of a full one's loudness) by its slip, m/s: from `start` rising to all of it at `full`, and
- * a little slip heard too (the user's call - one rule for every car, road and moment): none under `from`, `low` by
- * `lowAt`, held at that up to where the rise passes it. (Traction control holds the mountain road's launches at
- * about 1 m/s of slip: under `start` they were silent. One mountain race had its tyres there 0.4% of the time.)
+ * a little slip heard too, quietly (the user's call - one rule for every car, road and moment): none under `from`,
+ * `low` by `lowAt`, held at that up to where the rise passes it. (Traction control holds the mountain road's launches
+ * at about 1 m/s of slip: under `start` they were silent. One mountain race had its tyres there 0.4% of the time.)
  */
 export const SQUEAL = { from: 0.5, lowAt: 1, low: 0.2, start: 1.5, full: 11.5 };
 

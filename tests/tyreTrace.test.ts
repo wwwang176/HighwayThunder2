@@ -43,7 +43,7 @@ describe('a tyre\'s squeal by its slip (squealOf)', () => {
     expect(squealOf(SQUEAL.start + (SQUEAL.full - SQUEAL.start) * 0.6)).toBeCloseTo(0.6);
   });
 
-  it('a little slip heard too: none under SQUEAL.from, SQUEAL.low by SQUEAL.lowAt and on to SQUEAL.start (traction control\'s ~1 m/s off the line)', () => {
+  it('a little slip heard too, quietly: none under SQUEAL.from, SQUEAL.low by SQUEAL.lowAt and on to SQUEAL.start (traction control\'s ~1 m/s off the line)', () => {
     expect(squealOf(SQUEAL.from - 0.05)).toBe(0);
     expect(squealOf((SQUEAL.from + SQUEAL.lowAt) / 2)).toBeCloseTo(SQUEAL.low / 2);
     expect(squealOf(1)).toBeCloseTo(SQUEAL.low);
@@ -68,8 +68,9 @@ describe('a car\'s tyres heard braking under the ABS (absSqueal)', () => {
     expect(absSqueal([wheel({ absWorking: true, omega: at(ABS_TRACE.squealFrom - 5) })])).toBe(0);
   });
 
-  it('heard well below the marks: a stop from 100 km/h squeals at a quarter of a full one or more', () => {
-    expect(absSqueal([wheel({ absWorking: true, omega: at(100) })])).toBeGreaterThanOrEqual(0.25);
+  it('as loud as a full slide at its loudest; heard well below the marks (from 100 km/h over half of it)', () => {
+    expect(ABS_TRACE.squeal).toBe(1);
+    expect(absSqueal([wheel({ absWorking: true, omega: at(100) })])).toBeGreaterThan(0.5);
   });
 
   it('none without the ABS at work, or off the ground', () => {
