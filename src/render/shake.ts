@@ -159,8 +159,13 @@ export class ShakeManager {
       o.y += a * noise(4, this.rumblePhase);
       o.z += a * RUMBLE_SURGE * noise(6, this.rumblePhase / 2);
     }
-    if (this.bobSwing > 0) o.y += this.bobSwing * noise(8, this.bobPhase);
+    o.y += this.bobNow();
     return o;
+  }
+
+  /** The bob alone now (m, up). */
+  bobNow(): number {
+    return this.bobSwing > 0 ? this.bobSwing * noise(8, this.bobPhase) : 0;
   }
 
   private shakeOffset(): Vec3 {

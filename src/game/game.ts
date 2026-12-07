@@ -2142,7 +2142,7 @@ export class Game {
     else if (show) show.placeCamera();
     else if (this.busting) this.bust!.placeCamera();
     else if (this.jumping) this.jump!.placeCamera();
-    else if (this.hoodCam && look === 'ahead') this.rig.updateHood(this.player.mesh, this.player.hoodEye, this.player.speed, this.player.params.maxSpeed);
+    else if (this.hoodCam && look === 'ahead') this.rig.updateHood(play, this.player.mesh, this.player.hoodEye, this.player.speed, this.player.params.maxSpeed);
     else this.rig.update(play, p, this.player.worldYaw, this.player.body.linvel(), this.player.speed, this.player.params.maxSpeed, look);
     // The camera kept clear of the scenery's ground (Scenery.groundAt: the mountain's rock and hillside, the highway's
     // flat) on an arm from over the car (cameraArm: in along it, looking the same way - no jump in the view); the set

@@ -18,6 +18,8 @@ export interface CameraParams {
   bobHz: number;
   bobHzPerKmh: number;
   bobHzMax: number;
+  /** The hood camera's bob at its most (m; as the chase camera's otherwise). */
+  hoodBob: number;
 }
 
 export const DEFAULT_CAMERA: CameraParams = {
@@ -35,6 +37,7 @@ export const DEFAULT_CAMERA: CameraParams = {
   bobHz: 4,
   bobHzPerKmh: 0.12,
   bobHzMax: 25,
+  hoodBob: 0.0025, // (0.25 cm, the user's call)
 };
 
 export function wrapAngle(a: number): number {
@@ -148,10 +151,7 @@ export class CameraRig {
     cam.position.set(carPos.x - fx * p.distance, carPos.y + p.height, carPos.z - fz * p.distance);
 
     // The road's shake up and down, by the share of the car's top speed (it moves by `dt`: held while paused).
-    const kmh = Math.abs(vForward) * 3.6;
-    const share = Math.abs(vForward) / maxSpeed;
-    const k = THREE.MathUtils.clamp((share - p.bobFrom) / (p.bobFull - p.bobFrom), 0, 1);
-    this.shakes.bob(p.bob * k, Math.min(p.bobHzMax, p.bobHz + kmh * p.bobHzPerKmh));
+    this.bob(p.bob, vForward, maxSpeed);
     this.shakes.update(dt);
     const o = this.shakes.offset();
     cam.position.x += o.x;
@@ -171,14 +171,27 @@ export class CameraRig {
    * The hood camera: fixed on the car (`car`, drawn where it is), at `eye` in its own terms, looking ahead along it
    * (HOOD_PITCH down), turning, pitching and rolling with it; its view widening with speed as the chase camera's.
    */
-  updateHood(car: THREE.Object3D, eye: THREE.Vector3, vForward: number, maxSpeed: number): void {
+  updateHood(dt: number, car: THREE.Object3D, eye: THREE.Vector3, vForward: number, maxSpeed: number): void {
     const cam = this.camera;
     car.updateMatrixWorld();
     cam.position.copy(eye).applyMatrix4(car.matrixWorld);
     cam.quaternion.copy(car.quaternion).multiply(HOOD_TILT);
-    this.shaken = { right: 0, up: 0, roll: 0 };
     this.initialized = false; // (back to the chase camera: it starts behind the car, not swinging round)
+    // The road's shake up and down here too, smaller (hoodBob; not the hits' or the grass's shakes, as before).
+    this.bob(this.params.hoodBob, vForward, maxSpeed);
+    this.shakes.update(dt);
+    const up = this.shakes.bobNow();
+    cam.position.y += up;
+    this.shaken = { right: 0, up, roll: 0 };
     this.widen(vForward, maxSpeed);
+  }
+
+  /** The bob at `swing` (m) at its most, by the share of the car's top speed: none up to bobFrom, all of it at bobFull. */
+  private bob(swing: number, vForward: number, maxSpeed: number): void {
+    const p = this.params;
+    const kmh = Math.abs(vForward) * 3.6;
+    const k = THREE.MathUtils.clamp((Math.abs(vForward) / maxSpeed - p.bobFrom) / (p.bobFull - p.bobFrom), 0, 1);
+    this.shakes.bob(swing * k, Math.min(p.bobHzMax, p.bobHz + kmh * p.bobHzPerKmh));
   }
 
   /** The view wider with speed: fovMin standing, fovMax at top speed. */
