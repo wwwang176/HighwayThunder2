@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { airTime, lineClear, jumpTimeScale, jumpRecoverScale, JUMP_SHOW, JumpShow, flight } from '../src/game/jumpShow';
+import { airTime, lineClear, jumpTimeScale, jumpRecoverScale, jumpEngineVolume, JUMP_SHOW, JumpShow, flight } from '../src/game/jumpShow';
 
 const flat = () => 0;
 
@@ -83,5 +83,13 @@ describe('the jump\'s slow motion', () => {
     expect(jumpRecoverScale(0, JUMP_SHOW.scale)).toBeCloseTo(JUMP_SHOW.scale);
     expect(jumpRecoverScale(JUMP_SHOW.back, JUMP_SHOW.scale)).toBe(1);
     expect(jumpRecoverScale(JUMP_SHOW.back / 2, 0.8)).toBeGreaterThan(0.8);
+  });
+
+  it('the player\'s engine down to JUMP_SHOW.engine (half) as slowed, by how far slowed', () => {
+    expect(JUMP_SHOW.engine).toBe(0.5);
+    expect(jumpEngineVolume(1)).toBe(1);
+    expect(jumpEngineVolume(JUMP_SHOW.scale)).toBeCloseTo(JUMP_SHOW.engine);
+    expect(jumpEngineVolume((1 + JUMP_SHOW.scale) / 2)).toBeCloseTo((1 + JUMP_SHOW.engine) / 2);
+    expect(jumpEngineVolume(0.1)).toBeCloseTo(JUMP_SHOW.engine);
   });
 });

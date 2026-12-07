@@ -155,6 +155,7 @@ export class Sound {
   /** The race's sound turned down for a moment (a bust's slow motion: setDuck), 1 otherwise; not the cues, nor music. */
   private duck!: GainNode;
   private duckLevel = 1;
+  private engineLevel = 1;
   private limiter: AudioWorkletNode | null = null;
   private engineBus!: GainNode;
   private skidGain!: GainNode;
@@ -262,7 +263,7 @@ export class Sound {
     }).catch(() => { this.limiter = null; });
 
     this.engineBus = ctx.createGain();
-    this.engineBus.gain.value = ENGINE_VOLUME;
+    this.engineBus.gain.value = ENGINE_VOLUME * this.engineLevel;
     this.engineBus.connect(this.master);
     this.othersBus = ctx.createGain();
     this.othersBus.gain.value = OTHERS_VOLUME;
@@ -642,6 +643,14 @@ export class Sound {
     if (v === this.duckLevel) return; // (set only on a change: each frame's, paused, piled up on the param)
     this.duckLevel = v;
     if (this.ctx) this.duck.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+  }
+
+  /** The player's engine at `level` of its loudness (a jump's slow motion: quieter still), 1 otherwise. */
+  setEngineLevel(level: number): void {
+    const v = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 1;
+    if (v === this.engineLevel) return; // (set only on a change, as setDuck)
+    this.engineLevel = v;
+    if (this.ctx) this.engineBus.gain.setTargetAtTime(v * ENGINE_VOLUME, this.ctx.currentTime, 0.03);
   }
 
   /** How fast the race's time runs (1: as it is; the finish's slow motion below): every engine pitched by it. */

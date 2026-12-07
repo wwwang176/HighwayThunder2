@@ -14,7 +14,7 @@ import { BodyInstances } from '../render/bodyInstances';
 import type { Plan } from '../ai/planner';
 import type GUI from 'lil-gui';
 import { MAX_FRAME_DT, MAX_SUBSTEPS, PHYSICS_DT, RAIL_D, RESET_SPEED, ROAD_LENGTH, type VehicleKind } from '../config';
-import { airTime, JUMP_SHOW, JumpShow, jumpRecoverScale } from './jumpShow';
+import { airTime, JUMP_SHOW, jumpEngineVolume, JumpShow, jumpRecoverScale } from './jumpShow';
 import { Centerline, randomRoad, STRAIGHT_ROAD } from '../road/centerline';
 import { boxToFrame, OUR_FRAME, RoadFrame, useRoad } from '../road/frame';
 import { Sound, IMPACT_PEAK, type SkidSource } from '../audio/sound';
@@ -1315,6 +1315,8 @@ export class Game {
     this.sound.setTimeScale(dt > 0 ? play / dt : 1); // (the engines slow with it; a pause leaves it as it was)
     // (and quieter with a bust's slow motion, or a jump's, down to half - slowed down it sounds ugly; a pause leaves it as it was)
     if (this.flow.phase !== 'paused') this.sound.setDuck(busted ? bustVolume(busted.timeScale) : racing ? bustVolume(recovering) : 1);
+    // (and its own engine half as loud again in a jump's, the user's call)
+    if (this.flow.phase !== 'paused') this.sound.setEngineLevel(jumpEngineVolume(jumped));
     if (play > 0 && !this.freeze) {
       this.accumulator += play;
       let steps = 0;
