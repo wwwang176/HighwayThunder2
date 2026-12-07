@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { wrapAngle, approachAngle, reverseView, cameraTargetYaw, lookBackYaw, lookSideYaw } from '../src/render/cameraRig';
+import * as THREE from 'three';
+import { wrapAngle, approachAngle, reverseView, cameraTargetYaw, lookBackYaw, lookSideYaw, CameraRig, DEFAULT_CAMERA } from '../src/render/cameraRig';
 
 describe('camera helpers', () => {
   it('wrapAngle keeps angles in (-π, π]', () => {
@@ -40,5 +41,32 @@ describe('camera helpers', () => {
   it('uses the car heading when (almost) stopped', () => {
     expect(cameraTargetYaw(0.3, 0, 0, false)).toBeCloseTo(0.3);
     expect(cameraTargetYaw(0.3, 0, 0, true)).toBeCloseTo(0.3 + Math.PI);
+  });
+});
+
+describe('the hood camera\'s bob', () => {
+  /** The hood camera's height over its eye's each frame (60 fps, 2 s) at `kmh` of a 300 km/h car. */
+  const heights = (kmh: number): number[] => {
+    const rig = new CameraRig(new THREE.PerspectiveCamera());
+    const car = new THREE.Object3D();
+    car.position.set(0, 10, 0);
+    const eye = new THREE.Vector3(0, 1, 0);
+    const out: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      rig.updateHood(1 / 60, car, eye, kmh / 3.6, 300 / 3.6);
+      out.push(rig.camera.position.y - 11);
+    }
+    return out;
+  };
+
+  it('up and down at speed, within hoodBob (0.5 cm, the user\'s call)', () => {
+    expect(DEFAULT_CAMERA.hoodBob).toBe(0.005);
+    const h = heights(250);
+    expect(Math.max(...h.map(Math.abs))).toBeLessThanOrEqual(DEFAULT_CAMERA.hoodBob + 1e-9);
+    expect(Math.max(...h) - Math.min(...h)).toBeGreaterThan(DEFAULT_CAMERA.hoodBob / 2);
+  });
+
+  it('none slow (from the chase camera\'s bobFrom of its top speed on)', () => {
+    expect(Math.max(...heights(40).map(Math.abs))).toBe(0);
   });
 });
