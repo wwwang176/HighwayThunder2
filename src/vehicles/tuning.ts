@@ -35,10 +35,8 @@ export interface TuneItem {
   apply(p: CarParams, x: number, b: number): void;
   /** perf: the time measures (s) whose changes come to nothing at each end. */
   balance?: string[];
-  /** feel: what is held as it was (brake200 by the grip straight on, or by the brakes; lat250 by the cornering grip). */
+  /** feel: what is held as it was (brake200 by the grip straight on; lat250 by the cornering grip). */
   neutral?: ('brake200' | 'lat250')[];
-  /** feel: brake200 held by the tyres' grip braking only (brakeGrip; not their grip launching too). */
-  neutralByBrakes?: boolean;
   /** feel: how far its compensation may go (a share either way; unset: the calibration's own). */
   neutralMax?: number;
   /** Not evened: each end as written (its pace still put back). */
@@ -149,13 +147,13 @@ export const TUNE_ITEMS: TuneItem[] = [
     },
   },
   {
-    key: 'brakeBias', kind: 'feel', left: 'forward: steady braking turning', right: 'rearward: the tail steps out braking turning',
-    // (Friction moved front to rear braking, the brakes' split with it; its stopping distance kept by the tyres' grip
-    // braking (cb: brakeGrip) - the stock split locks the fronts first, so moved rearward it stopped up to 18 m
-    // shorter. What changes is how it holds braking turning. Moving the split alone: 18-25 m.)
-    metric: 'brakeTurnSlip', neutral: ['brake200'], neutralByBrakes: true, neutralMax: 0.4, asWritten: true, // (evened, the street racer's rearward end spun at 29 deg)
+    key: 'brakeBias', kind: 'feel', left: 'forward: steady braking turning, stops longer', right: 'rearward: the tail steps out braking turning',
+    // (The brakes' split moved, under the ABS: forward the rear tyres brake less than they could - 200-0 some 16 m
+    // longer -, the tail steadier braking turning; rearward the rears braked to their limit, their grip shared, the
+    // tail livelier (a degree or so at 150 km/h: the ABS keeps every tyre rolling).)
+    metric: 'brakeTurnSlip', asWritten: true,
     apply: (p, x) => {
-      p.brakeShift = 0.25 * x;
+      p.brakeFrontBias -= 0.2 * x;
     },
   },
 ];
@@ -165,14 +163,13 @@ export type Tuning = Partial<Record<TuneKey, number>>;
 
 /**
  * One end of a knob as calibrated: `s` its scale; `b` (perf) its balance share; `cl`, `ct` (feel) the grip straight
- * on and cornering times these (its pace put back), `cb` the grip braking only (brakeBias).
+ * on and cornering times these (its pace put back).
  */
 export interface TuneEnd {
   s: number;
   b?: number;
   cl?: number;
   ct?: number;
-  cb?: number;
 }
 
 /** A car's calibration: each knob's two ends (missing: as written). */
@@ -194,7 +191,6 @@ export function applyKnob(p: CarParams, item: TuneItem, level: number, end: Tune
   item.apply(p, x * end.s, end.b ?? 1);
   if (end.cl !== undefined) p.longGrip = (p.longGrip ?? 1) * end.cl ** k;
   if (end.ct !== undefined) p.latGrip = (p.latGrip ?? 1) * end.ct ** k;
-  if (end.cb !== undefined) p.brakeGrip = (p.brakeGrip ?? 1) * end.cb ** k;
 }
 
 /** `base` as tuned (a copy; `base` untouched), each knob as calibrated by `cal`. */

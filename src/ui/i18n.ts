@@ -258,7 +258,7 @@ export const STRINGS = {
   'tune.esc.l': { zh: '強：不易打滑', en: 'Strong: holds it straight' },
   'tune.esc.r': { zh: '弱：容易甩尾、自己控車', en: 'Light: slides, yours to hold' },
   'tune.brakeBias': { zh: '煞車平衡', en: 'Brake balance' },
-  'tune.brakeBias.l': { zh: '偏前：煞車中車尾穩', en: 'Forward: steady braking turning' },
+  'tune.brakeBias.l': { zh: '偏前：煞車中車尾穩，煞停距離較長', en: 'Forward: steady braking turning, stops longer' },
   'tune.brakeBias.r': { zh: '偏後：煞車中車尾易滑', en: 'Rearward: the tail steps out braking turning' },
 } satisfies Record<string, Record<Lang, string>>;
 

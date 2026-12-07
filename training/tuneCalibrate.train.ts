@@ -11,7 +11,7 @@ import { measure } from './tuneMetrics';
  * - `s`: the item's own measure (`metric`) moved the same either way (the mean of the two ends as written; at most
  *   MAX_S times as written);
  * - perf with `balance`: `b` - what the end gains in one time measure it loses in the other (they add up to nothing);
- * - feel: `cl` / `ct` (`cb`) - its braking and cornering put back as they were (only if it moves them NEUTRAL_SHARE
+ * - feel: `cl` / `ct` - its braking and cornering put back as they were (only if it moves them NEUTRAL_SHARE
  *   or more; by at most NEUTRAL_MAX).
  *   CAR=jdm CARS=jdm OUT=cal.json npx vitest run --config training/vitest.config.ts training/tuneCalibrate.train.ts
  * (OUT is read first and added to: each car its own run. ITEMS=a,b: only those.)
@@ -80,7 +80,7 @@ function calibrate(specId: string, item: TuneItem): { ends: { lo: TuneEnd; hi: T
       const u = run(side, { s: 1 });
       const v: Record<string, Record<string, number>> = {};
       for (const n of neutral) {
-        const key = n === 'lat250' ? 'ct' : item.neutralByBrakes ? 'cb' : 'cl';
+        const key = n === 'lat250' ? 'ct' : 'cl';
         const r = run(side, { s: 0, [key]: PROBE_C }); // (the compensation alone)
         v[key] = Object.fromEntries(names.map((m) => [m, r[m] / Math.log(PROBE_C)]));
       }
@@ -101,7 +101,7 @@ function calibrate(specId: string, item: TuneItem): { ends: { lo: TuneEnd; hi: T
     if (comp[side]) {
       // Its pace back: ln c for each neutral one, solving s u_n + sum(ln c_j v_j[n]) = 0 (each its own c: diagonal enough).
       for (const n of neutral) {
-        const key = n === 'lat250' ? 'ct' : item.neutralByBrakes ? 'cb' : 'cl';
+        const key = n === 'lat250' ? 'ct' : 'cl';
         const moved = s * comp[side].u[n];
         if (Math.abs(moved) < NEUTRAL_SHARE * Math.abs(base[n])) continue;
         const vn = comp[side].v[key][n];
@@ -117,7 +117,7 @@ function calibrate(specId: string, item: TuneItem): { ends: { lo: TuneEnd; hi: T
         const r = run(side, ends[side]);
         let changed = false;
         for (const n of neutral) {
-          const key = n === 'lat250' ? 'ct' : item.neutralByBrakes ? 'cb' : 'cl';
+          const key = n === 'lat250' ? 'ct' : 'cl';
           const off = r[n], c0 = ends[side][key];
           const vn = comp[side].v[key][n];
           if (c0 === undefined || !vn || Math.abs(off) < NEUTRAL_SHARE * Math.abs(base[n])) continue;

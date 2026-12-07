@@ -628,20 +628,11 @@ export class PlayerCar {
       this.tractionShare = tractionTrim(this.tractionShare, slip, p.tractionSlip, dt);
       cmd.engineForce *= 1 + (this.tractionShare - 1) * (1 - dw);
     } else this.tractionShare = 1;
-    // The brakes' balance (the player's tuning, brakeShift): braking, some of the front tyres' grip straight on moved to
-    // the rear, as much as the loads on them come to (all four stop as well as ever) - and the brakes' split with it,
-    // each axle as near locking as it was. The rear doing more of the braking, its cornering grip goes sooner.
+    // Braking, the tyres' grip straight on times brakeGrip (each car's stopping distance, the user's: the ABS braking at
+    // the tyres' limit stopped them shorter than real cars).
     const braking = cmd.brake > 0 && !cmd.burnout;
-    const shift = braking ? (p.brakeShift ?? 0) : 0;
-    let bias = p.brakeFrontBias;
+    const bias = p.brakeFrontBias;
     let frontLong = 1, rearLong = 1;
-    if (shift !== 0) {
-      const front = this.wheels[0].load + this.wheels[1].load, rear = this.wheels[2].load + this.wheels[3].load;
-      const ratio = rear > 1 ? front / rear : 1;
-      frontLong = 1 - shift;
-      rearLong = Math.max(0.2, 1 + shift * ratio);
-      bias = (bias * frontLong) / (bias * frontLong + (1 - bias) * rearLong);
-    }
     if (braking && p.brakeGrip !== undefined) {
       frontLong *= p.brakeGrip;
       rearLong *= p.brakeGrip;
@@ -679,14 +670,15 @@ export class PlayerCar {
       // (the player's arcade drift: the rear's grip less sideways only - its drive straight on kept whole)
       w.longScale = w.front ? frontLong : rearLong * (arcade && driftRear > 0 ? 1 / driftRear : 1);
       w.dragged = lever && !w.front; // (the handbrake's locked rear tyres: dragged, holding sideways as their tail swings out)
+      w.abs = !!p.abs && !w.dragged; // (the handbrake's lever: past the ABS)
     }
     const brakes = [brakeTorqueFront, brakeTorqueFront, brakeTorqueRear, brakeTorqueRear];
     // (the driven wheels off the ground: the driveline dragging them down off the throttle - freeDrag)
     const free = freeDrag(this.gearbox, p, this.vLong, this.throttle);
     this.chassis.step(dt, [steerAngleCmd, steerAngleCmd, 0, 0], [0, 0, driveTorqueRear - lsd, driveTorqueRear + lsd], brakes, [undefined, undefined, free, free]);
     // The brake discs heated by what their brakes take out of the wheels, cooled by the air - each wheel as if turning
-    // at least with the road (a full brake locks them - no ABS - and a locked disc would take in nothing: heated as
-    // a real car's, its ABS keeping them turning), but for the handbrake's rear wheels, locked as they are.
+    // at least with the road (the ABS keeps them turning; under a crawl, or a car without it, a locked disc would take
+    // in nothing: heated as a real car's), but for the handbrake's rear wheels, locked as they are.
     const rolling = Math.abs(this.vLong) / p.wheelRadius;
     for (let i = 0; i < 4; i++) {
       const omega = Math.abs(this.wheels[i].omega);

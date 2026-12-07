@@ -22,9 +22,10 @@ export interface CarParams {
   maxSpeed: number; // m/s, rev limiter (wheel surface speed)
   reverseMax: number; // m/s
   reverseForce: number; // N
-  brakeForceMax: number; // N, all four brakes at full pedal (enough to lock)
+  brakeForceMax: number; // N, all four brakes at full pedal (enough to lock, but for the ABS)
   brakeFrontBias: number; // share of brake torque on the front axle
   frontBrakeApart: boolean; // arcade: the front tyres' braking takes none of their cornering grip (it steers under a hard brake, even locked)
+  abs?: boolean; // ABS on the service brakes (tireModel WheelIn.abs): never locked by them; the handbrake still locks the rear
   dragK: number; // aero drag F = dragK * v^2
   downforceK: number; // aero downforce F = downforceK * v^2
   wheelbase: number; // m
@@ -74,8 +75,7 @@ export interface CarParams {
   nitroBurn?: number; // a tank's seconds of use (NITRO.burn) times this
   gripSpeed?: number; // tyre pressure: grip change per 100 km/h from gripPivot (pressureGripScale)
   gripPivot?: number; // km/h it turns about (unset: PRESSURE_PIVOT_KMH)
-  brakeGrip?: number; // braking, all four tyres' grip straight on times this (the balance's stopping distance kept)
-  brakeShift?: number; // the brakes' balance: braking, this share of the front tyres' grip straight on moved to the rear (- forward)
+  brakeGrip?: number; // braking, all four tyres' grip straight on times this (the car's stopping distance)
 }
 
 /** The player car's handling (the street racer: src/vehicles/cars/streetRacer.ts). */
