@@ -25,9 +25,17 @@ export const POLICE_SUV: CarSpec = {
     maxSpeed: 65, // ~235 km/h
     gearTops: [90, 140, 190, 250],
     muPeak: 1.3,
-    rearGrip: 1.9, // (with its low centre of mass: less weight on the rear tyres pulling away; 1.75 slid 16 deg on power at 100 km/h)
+    // Four-wheel drive, as the real police SUVs (the user's call): half the drive to the front axle - so its rear tyres
+    // need far less grip of their own (rear drive, 1.9: 1.75 slid 16 deg on power at 100 km/h). Less than 1.3 its tail
+    // stepped out cornering steadily (1.0: 7-11 deg, on power at 60 km/h it spun), as fast away either way.
+    frontDrive: 0.5,
+    rearGrip: 1.3,
     rearLongGrip: 1,
-    brakeGrip: 0.568, // (100-0 40 m, the user's: streetRacer.ts - heavy, its rears never at their limit braking)
+    // Braking: its rear tyres' grip cut to a heavy front-engined car's, so its ideal split (streetRacer.ts) is one
+    // (0.65 front; at their whole grip 0.54); its 100-0 40 m (the user's) by brakeGrip.
+    brakeFrontBias: 0.65,
+    rearBrakeGrip: 0.62,
+    brakeGrip: 0.813,
     escGain: MUSCLE_CAR.params.escGain * 3,
     comFwd: 0.127, // (the muscle car's as it was made: that one's grew with its body - modelScale.ts -, not this one)
     comY: -0.4, // low: on its model's size and big wheels it rolled over at full lock at 200 km/h (the muscle car's -0.1); -0.3 leant 5 deg
@@ -53,25 +61,26 @@ export const POLICE_SUV: CarSpec = {
       [150, 2.7],
       [200, 1.4],
     ],
-    // Measured 2026-12-07 under the ABS, 70 % front (the muscle car's), brakeGrip 0.568 (before, 88 %, the fronts
+    // Measured 2026-12-07 under the ABS, 65 % front, its rears braking at rearBrakeGrip (before, 88 %, the fronts
     // locked: 8.4 / 8.4 / 8.5 / 9.5 / 10.8 / 11.7 / 12.8).
     brake: [
-      [0, 9.4],
-      [50, 9.4],
-      [100, 10],
-      [150, 11.1],
-      [200, 12.3],
-      [250, 13.3],
-      [300, 14.3],
+      [0, 9.2],
+      [50, 9.2],
+      [100, 10.3],
+      [150, 12.5],
+      [200, 14.8],
+      [250, 16.3],
+      [300, 17.7],
     ],
+    // (2026-12-07, four-wheel drive, rearGrip 1.3; its acceleration and braking tables measured as they were)
     latAccel: [
-      [0, 11.1],
-      [50, 11.1],
-      [100, 12.8],
-      [150, 15],
-      [200, 17.2],
-      [250, 18.4],
-      [300, 19.6],
+      [0, 11.7],
+      [50, 11.7],
+      [100, 13.1],
+      [150, 15.4],
+      [200, 17.4],
+      [250, 18.5],
+      [300, 19.2],
     ],
     // Its own steering network (from the muscle car's, police-r1 g24): on 40 scenarios + 12 races new to it, lag behind
     // its plans p50 0.124 m (the muscle car's 0.195, none 0.352), 0 resets.

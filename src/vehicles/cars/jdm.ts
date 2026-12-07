@@ -36,8 +36,8 @@ export const JDM_CAR: CarSpec = {
     engineTorque: 450,
     maxSpeed: 68, // ~245 km/h
     nitroBurn: 1.5, // a bigger tank than the others': 6 s of nitro (NITRO.burn's 4)
-    brakeFrontBias: 0.7, // under the ABS, braking and steering hard the tail barely moves (2-6°): the most precise of the three
-    brakeGrip: 0.859, // (100-0 30 m, the user's: streetRacer.ts)
+    brakeFrontBias: 0.59, // its ideal split (streetRacer.ts); under the ABS, braking and steering hard the tail barely moves (2-5°): the most precise of the three
+    brakeGrip: 0.853, // (100-0 30 m, the user's: streetRacer.ts)
     dragK: 0.45,
     steerRise: 8,
     springK: 45_000,
@@ -68,16 +68,16 @@ export const JDM_CAR: CarSpec = {
       [150, 4.2],
       [200, 2.7],
     ],
-    // Measured 2026-12-07 under the ABS, 70 % front, brakeGrip 0.859 (before, 88 %, the fronts locked: 9 / 9 / 9.5 /
-    // 11.5 / 13.6 / 15 / 17).
+    // Measured 2026-12-07 under the ABS, its ideal split (before, 88 %, the fronts locked: 9 / 9 / 9.5 / 11.5 / 13.6
+    // / 15 / 17).
     brake: [
       [0, 12.2],
       [50, 12.2],
-      [100, 14.4],
-      [150, 18.3],
-      [200, 20.9],
-      [250, 22.2],
-      [300, 23.2],
+      [100, 14.5],
+      [150, 19.1],
+      [200, 21.9],
+      [250, 22.5],
+      [300, 23.3],
     ],
     latAccel: [
       [0, 12.3],
@@ -91,7 +91,7 @@ export const JDM_CAR: CarSpec = {
     // Measured 2026-11-18 as set up for the mountain road (training/mountainGrip.train.ts).
     mountain: {
       latAccel: [[0, 15.4], [50, 15.4], [75, 18.1], [100, 21], [125, 24.5], [150, 28.3], [175, 32.1], [200, 35.3]],
-      brake: [[0, 17.2], [50, 17.2], [75, 17.8], [100, 18.7], [125, 19], [150, 19.1], [175, 19.4], [200, 19.6]], // (2026-12-07, the ABS)
+      brake: [[0, 17.8], [50, 17.8], [75, 18.1], [100, 18.8], [125, 19], [150, 19.1], [175, 19.4], [200, 19.6]], // (2026-12-07, the ABS)
       accel: [[0, 5.6], [10, 12.3], [20, 10.8], [30, 10.4], [40, 9.3], [50, 8.5], [60, 8.8], [70, 8.5], [80, 8.5], [90, 4.2], [100, 5.6], [110, 5.6], [120, 5.5], [130, 3.3], [140, 3.9], [150, 3.8], [160, 3.7], [170, 2.5], [180, 2.6], [190, 2.5], [200, 2.4], [210, 1.7], [220, 1.6], [230, 1.5]],
     },
     tracker: JDM_TRACKER,
