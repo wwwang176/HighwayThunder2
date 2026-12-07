@@ -31,11 +31,16 @@ const SUPERCAR: CarSpec = {
     reverseMax: 8,
     reverseForce: 4_000,
     brakeForceMax: 26_000,
-    // Hard braking and steering (training/cornering.train.ts brakeSteer), its weight 42:58: at 0.78 the tail steps
-    // out 7-9° and it stops as it did at 50:50 with 0.82; at 0.75 14° at 120 km/h, at 0.72 it spins; at 0.82 it
-    // brakes less (the lighter front tyres lock first).
-    brakeFrontBias: 0.78,
+    // A road car's (rear-drive: 60-70 % at the front), under the ABS (no axle locked: no spin): hard braking and
+    // steering (training/cornering.train.ts brakeSteer) the tail steps out 3 / 5 / 7° at 80 / 120 / 200 km/h (0.78
+    // without the ABS, the fronts locked: 100-0 40 m - more toward the front, they lock first; less, the rears locked
+    // and it spun).
+    brakeFrontBias: 0.7,
     frontBrakeApart: true,
+    abs: true,
+    // Its grip braking (straight on) cut to the user's stopping distance: 100-0 35 m (the ABS at the tyres' whole
+    // grip: 30 m; the muscle car 37, the JDM 30, the police SUV 40 - each its own). training: a bisection on it.
+    brakeGrip: 0.841,
     dragK: 0.4,
     downforceK: 0.4, // the real part (presses the springs); most of the aero grip is aeroGrip
     wheelbase: 2.5 * S, // its model's
@@ -85,14 +90,16 @@ const SUPERCAR: CarSpec = {
       [250, 2.6],
       [300, 1.3],
     ],
+    // Measured 2026-12-07 under the ABS, 70 % front, brakeGrip 0.841 (before, 78 %, the fronts locked: 9.8 / 9.8 /
+    // 10.4 / 12.4 / 14.2 / 15.2 / 16.4).
     brake: [
-      [0, 9.8],
-      [50, 9.8],
-      [100, 10.4],
-      [150, 12.4],
-      [200, 14.2],
-      [250, 15.2],
-      [300, 16.4],
+      [0, 10.7],
+      [50, 10.7],
+      [100, 12.6],
+      [150, 15.3],
+      [200, 17.4],
+      [250, 18.5],
+      [300, 19.5],
     ],
     // Steady full-lock cornering (open ground).
     latAccel: [
@@ -107,7 +114,7 @@ const SUPERCAR: CarSpec = {
     // Measured 2026-11-18 as set up for the mountain road (training/mountainGrip.train.ts).
     mountain: {
       latAccel: [[0, 14.5], [50, 14.5], [75, 16.8], [100, 19.5], [125, 22.5], [150, 25.8], [175, 29.2], [200, 32], [250, 33.7]],
-      brake: [[0, 13.6], [50, 13.6], [75, 13.7], [100, 14.8], [125, 18.5], [150, 19.9], [175, 20.1], [200, 20.3], [250, 20.9]],
+      brake: [[0, 15.1], [50, 15.1], [75, 15.6], [100, 16.9], [125, 18.6], [150, 19.8], [175, 20.2], [200, 20.4], [250, 21]], // (2026-12-07, the ABS)
       accel: [[0, 6.9], [10, 14.5], [20, 12.8], [30, 11.9], [40, 11.9], [50, 11.5], [60, 11.9], [70, 11.5], [80, 11.5], [90, 6.9], [100, 7.6], [110, 7.8], [120, 7.6], [130, 5.3], [140, 5.6], [150, 5.5], [160, 5.4], [170, 4.2], [180, 4], [190, 4], [200, 3.8], [210, 3.2], [220, 2.9], [230, 2.8], [240, 2.7], [250, 2.1], [260, 1.9], [270, 1.8], [280, 1.7], [290, 1.5]],
     },
     tracker: STREET_RACER_TRACKER,

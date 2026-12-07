@@ -27,6 +27,7 @@ export const POLICE_SUV: CarSpec = {
     muPeak: 1.3,
     rearGrip: 1.9, // (with its low centre of mass: less weight on the rear tyres pulling away; 1.75 slid 16 deg on power at 100 km/h)
     rearLongGrip: 1,
+    brakeGrip: 0.568, // (100-0 40 m, the user's: streetRacer.ts - heavy, its rears never at their limit braking)
     escGain: MUSCLE_CAR.params.escGain * 3,
     comFwd: 0.127, // (the muscle car's as it was made: that one's grew with its body - modelScale.ts -, not this one)
     comY: -0.4, // low: on its model's size and big wheels it rolled over at full lock at 200 km/h (the muscle car's -0.1); -0.3 leant 5 deg
@@ -52,14 +53,16 @@ export const POLICE_SUV: CarSpec = {
       [150, 2.7],
       [200, 1.4],
     ],
+    // Measured 2026-12-07 under the ABS, 70 % front (the muscle car's), brakeGrip 0.568 (before, 88 %, the fronts
+    // locked: 8.4 / 8.4 / 8.5 / 9.5 / 10.8 / 11.7 / 12.8).
     brake: [
-      [0, 8.4],
-      [50, 8.4],
-      [100, 8.5],
-      [150, 9.5],
-      [200, 10.8],
-      [250, 11.7],
-      [300, 12.8],
+      [0, 9.4],
+      [50, 9.4],
+      [100, 10],
+      [150, 11.1],
+      [200, 12.3],
+      [250, 13.3],
+      [300, 14.3],
     ],
     latAccel: [
       [0, 11.1],

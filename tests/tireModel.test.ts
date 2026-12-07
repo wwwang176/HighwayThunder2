@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { solveWheel, DEFAULT_TIRE, WheelIn, lateralCurve, kineticMu } from '../src/vehicles/tireModel';
+import { solveWheel, DEFAULT_TIRE, WheelIn, lateralCurve, kineticMu, ABS } from '../src/vehicles/tireModel';
 
 const dt = 1 / 120;
 const R = 0.34;
@@ -164,6 +164,77 @@ describe('front tyres braking apart (brakeApart)', () => {
   });
 });
 
+
+describe('ABS (abs: the brake let off at the tyre\'s grip)', () => {
+  // A hard brake at 30 m/s, held for 30 steps (each from the last one's wheel speed).
+  const brake = (o: Partial<WheelIn>, steps = 30) => {
+    let r = solveWheel(base({ vx: 30, omega: 30 / R, ...o }));
+    for (let i = 0; i < steps; i++) r = solveWheel(base({ vx: 30, ...o, omega: r.omega }));
+    return r;
+  };
+
+  it('more brake than the tyre takes: it rolls on, braking at ABS.grip of its peak, and says the ABS is at work', () => {
+    const r = brake({ brakeTorque: 3000, abs: true });
+    expect(r.sliding).toBe(false);
+    expect(r.omega * R).toBeCloseTo(30, 1);
+    expect(-r.Fx).toBeCloseTo(ABS.grip * DEFAULT_TIRE.muPeak * Fz, -1);
+    expect(r.abs).toBe(true);
+  });
+
+  it('twice the brake: the same force (the tyre the limit, not the brake)', () => {
+    expect(brake({ brakeTorque: 6000, abs: true }).Fx).toBeCloseTo(brake({ brakeTorque: 3000, abs: true }).Fx, 0);
+  });
+
+  it('within the grip: the brake as it is, the ABS idle', () => {
+    const r = brake({ brakeTorque: 300, abs: true });
+    expect(r.abs).toBe(false);
+    expect(r.Fx).toBeCloseTo(brake({ brakeTorque: 300 }).Fx, 3);
+  });
+
+  it('a wheel already locked (landed braking): let off till it rolls again', () => {
+    const r = brake({ brakeTorque: 3000, abs: true, omega: 0 }, 20); // (spun up by the road: ~0.1 s)
+    expect(r.sliding).toBe(false);
+    expect(r.omega * R).toBeCloseTo(30, 1);
+  });
+
+  it('braking hard turning: the tyre rolls on, its grip shared - its cornering force less (the tail steps out braked)', () => {
+    const vy = 30 * Math.tan(DEFAULT_TIRE.slipAnglePeak * 0.8);
+    const free = solveWheel(base({ vx: 30, vy, omega: 30 / R }));
+    const r = brake({ vy, brakeTorque: 3000, abs: true });
+    expect(r.sliding).toBe(false);
+    expect(r.abs).toBe(true);
+    expect(Math.hypot(r.Fx, r.Fy)).toBeCloseTo(ABS.grip * DEFAULT_TIRE.muPeak * Fz, -1);
+    expect(Math.abs(r.Fy)).toBeLessThan(0.8 * Math.abs(free.Fy));
+    expect(-r.Fx).toBeGreaterThan(0.4 * DEFAULT_TIRE.muPeak * Fz);
+  });
+
+  it('a touch of brake cornering at the limit (an analog pedal): its cornering force kept, no step down to ABS.grip', () => {
+    const vy = 30 * Math.tan(DEFAULT_TIRE.slipAnglePeak * 0.99);
+    const free = solveWheel(base({ vx: 30, vy, omega: 30 / R }));
+    const r = brake({ vy, brakeTorque: 100, abs: true });
+    expect(r.sliding).toBe(false);
+    expect(Math.abs(r.Fy)).toBeGreaterThan(0.99 * Math.abs(free.Fy));
+  });
+
+  it('a light brake turning, within the grip: as it is', () => {
+    const vy = 30 * Math.tan(DEFAULT_TIRE.slipAnglePeak * 0.5);
+    const r = brake({ vy, brakeTorque: 200, abs: true });
+    expect(r.abs).toBe(false);
+    expect(r.Fy).toBeCloseTo(brake({ vy, brakeTorque: 200 }).Fy, 3);
+  });
+
+  it('off: locks as ever', () => {
+    const r = brake({ brakeTorque: 3000, abs: false });
+    expect(r.sliding).toBe(true);
+    expect(r.omega).toBeCloseTo(0, 5);
+  });
+
+  it('nearly stopped: the brake holds the car as ever (ABS off at a crawl)', () => {
+    const r = solveWheel(base({ vx: 0.1, omega: 0.1 / R, brakeTorque: 3000, abs: true }));
+    expect(r.abs).toBe(false);
+    expect(r.Fx).toBeCloseTo(solveWheel(base({ vx: 0.1, omega: 0.1 / R, brakeTorque: 3000 })).Fx, 3);
+  });
+});
 
 describe('a locked tyre dragged (dragged: the handbrake)', () => {
   const drag = (deg: number) => {

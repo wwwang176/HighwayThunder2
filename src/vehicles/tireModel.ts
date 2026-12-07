@@ -77,6 +77,12 @@ export interface WheelIn {
    * below it, never spun up to it. On the ground the tyre holds the wheel, and this does nothing.
    */
   freeDrag?: { torque: number; floor: number };
+  /**
+   * ABS (every racer's service brakes; not the handbrake's): the brake let off as far as the tyre needs to keep rolling
+   * - braking at ABS.grip of what the tyre has left over its cornering force, never locked (one locked already: let
+   * off till it rolls). Off at a crawl (ABS.from): there the brake holds the car as ever.
+   */
+  abs?: boolean;
 }
 
 export interface WheelOut {
@@ -85,7 +91,16 @@ export interface WheelOut {
   omega: number;
   sliding: boolean;
   slip: number; // slip speed at the contact patch (m/s), for sound / marks
+  /** The ABS let the brake off this step (WheelIn.abs): the tyre at its limit braking (its marks and smoke, faint). */
+  abs?: boolean;
 }
+
+/**
+ * The ABS (WheelIn.abs): the share of the tyre's grip it brakes at (a real one cycles round the peak, a little short
+ * of it - and kept off the edge, the tyre never tipped into a slide by the brake), and the rolling speed (m/s) it
+ * works from.
+ */
+export const ABS = { grip: 0.95, from: 1.5 };
 
 const DEFAULT_SLIP_FALLOFF = 8;
 
@@ -128,22 +143,26 @@ export function solveWheel(w: WheelIn): WheelOut {
     let free = applyBrake(w.omega + (w.driveTorque / I) * dt, w.brakeTorque, I, dt);
     const fd = w.freeDrag;
     if (fd && Math.abs(free) > fd.floor) free = Math.sign(free) * Math.max(fd.floor, Math.abs(free) - (fd.torque / I) * dt);
-    return { Fx: 0, Fy: 0, omega: free, sliding: false, slip: 0 };
+    return { Fx: 0, Fy: 0, omega: free, sliding: false, slip: 0, abs: false };
   }
 
   // --- grip attempt -------------------------------------------------------
   const omegaRoll = w.vx / R;
   // Torque the ground must supply to hold the wheel at rolling speed this step.
   const inertial = (I * (omegaRoll - w.omega)) / dt;
-  let x = w.driveTorque - inertial; // torque to be reacted by the tyre and brake
-  if (Math.abs(omegaRoll) < 0.5) {
-    // Nearly stopped: the brake can hold either way.
-    x = Math.sign(x) * Math.max(0, Math.abs(x) - w.brakeTorque);
-  } else {
-    x -= Math.sign(omegaRoll) * w.brakeTorque;
-  }
-  let FxReq = x / R;
-  FxReq -= Math.sign(w.vx) * t.rollingResistance * w.Fz;
+  const reacted = w.driveTorque - inertial; // torque to be reacted by the tyre and brake
+  const crawling = Math.abs(omegaRoll) < 0.5;
+  // The force straight on the tyre must give to hold the wheel rolling, under `brake` N·m.
+  const fxAt = (brake: number): number => {
+    let x = reacted;
+    if (crawling) {
+      // Nearly stopped: the brake can hold either way.
+      x = Math.sign(x) * Math.max(0, Math.abs(x) - brake);
+    } else {
+      x -= Math.sign(omegaRoll) * brake;
+    }
+    return x / R - Math.sign(w.vx) * t.rollingResistance * w.Fz;
+  };
 
   const alpha = Math.atan2(w.vy, Math.max(Math.abs(w.vx), 0.5));
   const FyCurve = -Math.sign(w.vy) * lateralCurve(alpha, t) * mu * (t.latGrip ?? 1) * w.Fz;
@@ -156,18 +175,62 @@ export function solveWheel(w: WheelIn): WheelOut {
   // the limit, and the car would fishtail.
   const longSlip = Math.abs(w.omega * R - w.vx);
   const wasSliding = longSlip > t.regripSpeed;
-  const camber = w.brakeApart ? (t.longGrip ?? 1) * (w.longScale ?? 1) : camberGrip(FxReq, FyReq, t, w.longScale ?? 1);
-  const limit = (wasSliding ? kineticMu(longSlip, t) : t.muPeak) * mu * camber * w.Fz;
+  const camberAt = (fx: number): number => (w.brakeApart ? (t.longGrip ?? 1) * (w.longScale ?? 1) : camberGrip(fx, FyReq, t, w.longScale ?? 1));
+  const limitAt = (fx: number): number => (wasSliding ? kineticMu(longSlip, t) : t.muPeak) * mu * camberAt(fx) * w.Fz;
+
+  // The ABS: a wheel locked (slower than the road under it) let off till it rolls; a brake more than the tyre takes
+  // straight on let off to ABS.grip of it (the most it may brake, found by halving) - and braking turning, the tyre
+  // rolling on at ABS.grip of its friction circle, its grip shared between the two as they were asked for (a real
+  // one's slip held at the peak: its cornering force goes with it - the more braked, the more its tail steps out).
+  let brake = w.brakeTorque;
+  let abs = false;
+  if (w.abs && brake > 0 && Math.abs(w.vx) >= ABS.from) {
+    if (wasSliding && Math.sign(w.vx) * (w.omega * R - w.vx) < 0) {
+      brake = 0;
+      abs = true;
+    } else {
+      const over = (b: number) => Math.abs(fxAt(b)) > ABS.grip * limitAt(fxAt(b));
+      const capped = over(brake);
+      if (capped) {
+        abs = true;
+        let lo = 0, hi = brake;
+        for (let i = 0; i < 24; i++) {
+          const mid = (lo + hi) / 2;
+          if (over(mid)) hi = mid;
+          else lo = mid;
+        }
+        brake = lo;
+      }
+      if (!w.brakeApart) {
+        const fx = fxAt(brake);
+        // (ABS.grip of it braking hard; a lighter brake the whole circle - a touch of it at the cornering limit costs
+        // the cornering force only what it takes)
+        const circle = (capped ? ABS.grip : 1) * limitAt(fx);
+        const asked = Math.hypot(fx, FyReq);
+        if (Math.hypot(fxAt(0), FyReq) > limitAt(fxAt(0))) {
+          // (past its grip unbraked: the brake let off - it goes as it would)
+          brake = 0;
+          abs = true;
+        } else if (asked > circle) {
+          const k = circle / asked;
+          return { Fx: fx * k, Fy: FyReq * k, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy), abs: true };
+        }
+      }
+    }
+  }
+
+  const FxReq = fxAt(brake);
+  const limit = limitAt(FxReq);
   // Braking apart: only the braking (or drive) force against the limit; the cornering force stays as the
   // slip-angle curve gives it (never above the peak grip).
   const req = w.brakeApart ? Math.abs(FxReq) : Math.hypot(FxReq, FyReq);
 
   if (req <= limit) {
-    return { Fx: FxReq, Fy: FyReq, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy) };
+    return { Fx: FxReq, Fy: FyReq, omega: omegaRoll, sliding: false, slip: Math.abs(w.vy), abs };
   }
 
   // --- sliding --------------------------------------------------------------
-  const kinetic = kineticMu(longSlip, t) * mu * camber * w.Fz;
+  const kinetic = kineticMu(longSlip, t) * mu * camberAt(FxReq) * w.Fz;
   let Fx: number, Fy: number;
   const slideX = w.vx - w.omega * R; // (the road under the tread, forward)
   const slide = Math.hypot(slideX, w.vy);
@@ -181,11 +244,11 @@ export function solveWheel(w: WheelIn): WheelOut {
     Fy = w.brakeApart ? FyReq : FyReq * scale;
   }
   let omega = w.omega + ((w.driveTorque - Fx * R) / I) * dt;
-  omega = applyBrake(omega, w.brakeTorque, I, dt);
+  omega = applyBrake(omega, brake, I, dt);
   // A spinning or locked wheel that comes back to rolling speed must not
   // overshoot past it in one step; grip returns next step.
   const before = w.omega - omegaRoll;
   const after = omega - omegaRoll;
   if (Math.abs(before) * R > t.regripSpeed && Math.sign(before) !== Math.sign(after)) omega = omegaRoll;
-  return { Fx, Fy, omega, sliding: true, slip: Math.hypot(omega * R - w.vx, w.vy) };
+  return { Fx, Fy, omega, sliding: true, slip: Math.hypot(omega * R - w.vx, w.vy), abs };
 }

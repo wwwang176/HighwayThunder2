@@ -89,6 +89,7 @@ import { surfaceMesh } from '../road/surface';
 import { SkidMarks } from '../world/skidMarks';
 import { Sparks } from '../world/sparks';
 import { smokeKick, smokeLightFromSpot, TireSmoke } from '../world/tireSmoke';
+import { absSquealSlip, tyreTrace } from '../world/tyreTrace';
 import { GameFlow, picksCars, type Phase } from './gameState';
 import { FINISHED_SPEED, GRID_REV, PLAYER_BOX_ID, RaceView, RIVAL_COLORS, Rivals } from './rivals';
 import { Police } from './police';
@@ -126,6 +127,8 @@ const TRAFFIC_AWAKE = 120;
 // 200 m before that: some 46 cars in full)
 /** Another car's tyres smoke only this near the player (m). */
 const SMOKE_RANGE = 100;
+/** A car's tyres as heard (the squeal's slip, m/s): sliding, by their slip; braking under the ABS, faint (absSquealSlip). */
+const heardSlip = (car: PlayerCar): number => Math.max(car.maxSlip, absSquealSlip(car.wheels));
 const HOLD: DriveInput = { throttle: 0, brake: 0, steer: 0, hold: true };
 const ROLL_OUT: DriveInput = { throttle: 0, brake: 0.35, steer: 0 };
 /** Busted (its slow motion): hands off. */
@@ -1473,11 +1476,10 @@ export class Game {
     // (an arcade drift: sliding sideways, marked and smoking - PlayerCar.slidingSideways)
     const sideways = this.player.slidingSideways;
     this.player.wheels.forEach((w, i) => {
-      const sliding = w.inContact && (w.sliding || sideways);
-      const k = sliding && w.slip > 1.5 ? Math.min(1, (w.slip - 1.5) / 8) : 0;
-      this.skids.add(i, w.contactX, w.contactZ, w.dirX, w.dirZ, k, w.contactY);
+      const trace = tyreTrace(w, sideways); // (sliding by its slip; braked under the ABS, faint)
+      this.skids.add(i, w.contactX, w.contactZ, w.dirX, w.dirZ, trace.mark, w.contactY);
       const kick = smokeKick(w.dirX, w.dirZ, w.omega, w.r, pv.x, pv.z); // (spinning: thrown back)
-      this.smoke.emit(i, w.contactX, w.contactZ, sliding ? w.slip : 0, pv.x, pv.z, dt, kick.x, kick.z, w.contactY);
+      this.smoke.emit(i, w.contactX, w.contactZ, trace.smoke, pv.x, pv.z, dt, kick.x, kick.z, w.contactY);
     });
     // The rivals' tyres mark the road and smoke as the player's (their burnouts on the grid too; smoke only near the
     // player). (Their keys 10 on: the player's 0..3, the wrecks' 100 on.)
@@ -1485,10 +1487,10 @@ export class Game {
       const rv = r.car.body.linvel();
       const rSideways = r.car.slidingSideways;
       r.car.wheels.forEach((w, i) => {
-        const sliding = w.inContact && (w.sliding || rSideways);
-        this.skids.add(10 + r.index * 4 + i, w.contactX, w.contactZ, w.dirX, w.dirZ, sliding && w.slip > 1.5 ? Math.min(1, (w.slip - 1.5) / 8) : 0, w.contactY);
+        const trace = tyreTrace(w, rSideways);
+        this.skids.add(10 + r.index * 4 + i, w.contactX, w.contactZ, w.dirX, w.dirZ, trace.mark, w.contactY);
         const kick = smokeKick(w.dirX, w.dirZ, w.omega, w.r, rv.x, rv.z);
-        this.smoke.emit(10 + r.index * 4 + i, w.contactX, w.contactZ, sliding && near(w.contactX, w.contactZ) ? w.slip : 0, rv.x, rv.z, dt, kick.x, kick.z, w.contactY);
+        this.smoke.emit(10 + r.index * 4 + i, w.contactX, w.contactZ, near(w.contactX, w.contactZ) ? trace.smoke : 0, rv.x, rv.z, dt, kick.x, kick.z, w.contactY);
       });
     }
     // The police cars' tyres too (keys 40 on; parked - put somewhere new: no trail across to there).
@@ -1498,10 +1500,10 @@ export class Game {
       const out = p.state !== 'parked';
       const pSideways = c.slidingSideways;
       c.wheels.forEach((w, i) => {
-        const sliding = out && w.inContact && (w.sliding || pSideways);
-        this.skids.add(40 + p.index * 4 + i, w.contactX, w.contactZ, w.dirX, w.dirZ, sliding && w.slip > 1.5 ? Math.min(1, (w.slip - 1.5) / 8) : 0, w.contactY);
+        const trace = out ? tyreTrace(w, pSideways) : { mark: 0, smoke: 0 };
+        this.skids.add(40 + p.index * 4 + i, w.contactX, w.contactZ, w.dirX, w.dirZ, trace.mark, w.contactY);
         const kick = smokeKick(w.dirX, w.dirZ, w.omega, w.r, v.x, v.z);
-        this.smoke.emit(40 + p.index * 4 + i, w.contactX, w.contactZ, sliding && near(w.contactX, w.contactZ) ? w.slip : 0, v.x, v.z, dt, kick.x, kick.z, w.contactY);
+        this.smoke.emit(40 + p.index * 4 + i, w.contactX, w.contactZ, near(w.contactX, w.contactZ) ? trace.smoke : 0, v.x, v.z, dt, kick.x, kick.z, w.contactY);
       });
     }
     // Wrecks run on the same tyre model, so they leave marks and smoke too.
@@ -2016,14 +2018,14 @@ export class Game {
     for (let i = 0; i < list.length; i++) {
       const s = (out[i] ??= { pos: { x: 0, y: 0, z: 0 }, slip: 0 }), p = list[i].car.mesh.position;
       s.pos.x = p.x; s.pos.y = p.y; s.pos.z = p.z;
-      s.slip = list[i].car.showPose?.slip ?? list[i].car.maxSlip; // (drawn drifting in an intro: squealing as drawn)
+      s.slip = list[i].car.showPose?.slip ?? heardSlip(list[i].car); // (drawn drifting in an intro: squealing as drawn)
     }
     let n = list.length;
     // (the police cars' too - a parked one silent)
     for (const q of this.police?.list ?? []) {
       const s = (out[n++] ??= { pos: { x: 0, y: 0, z: 0 }, slip: 0 }), p = q.car.mesh.position;
       s.pos.x = p.x; s.pos.y = p.y; s.pos.z = p.z;
-      s.slip = q.state === 'parked' ? 0 : q.car.maxSlip;
+      s.slip = q.state === 'parked' ? 0 : heardSlip(q.car);
     }
     const pose = this.player.showPose;
     if (pose) {
@@ -2188,7 +2190,7 @@ export class Game {
     const heli = this.helicopter?.flying ? this.helicopter : null;
     // (half as loud in a bust's slow motion, the user's call: with all the race's sound now - setDuck - not its own too)
     this.sound.setRotor(heli?.position ?? null, heli?.velocity ?? STILL, this.ear(), play, this.flow.phase === 'racing' || this.flow.phase === 'finished');
-    this.sound.setSkid(this.flow.phase === 'title' || drawn ? 0 : this.player.maxSlip);
+    this.sound.setSkid(this.flow.phase === 'title' || drawn ? 0 : heardSlip(this.player));
     this.sound.setOtherSkids(this.heardSkids(), this.ear(), this.flow.phase !== 'title');
     this.sound.setNitro(this.flow.phase !== 'title' && this.player.nitro.active);
     const pv = this.player.body.linvel();

@@ -22,7 +22,10 @@ export interface ChassisWheel {
   gripScale: number; // per-wheel grip multiplier (e.g. wider rear tyres)
   longScale: number; // ...and its grip driving / braking straight only (the brakes' balance)
   dragged: boolean; // sliding, its friction straight against the slide (a locked tyre dragged: tireModel WheelIn.dragged)
+  abs: boolean; // its brake under the ABS (tireModel WheelIn.abs)
   // state
+  /** The ABS let its brake off this step (the tyre at its limit braking: faint marks). */
+  absWorking: boolean;
   omega: number;
   spin: number; // accumulated visual rotation
   susp: number; // current suspension length
@@ -108,6 +111,7 @@ export function makeWheel(
   return {
     ...w,
     omega: 0, spin: 0, susp, steer: 0, inContact: true, sliding: false, slip: 0, load: 0, surface: 1, longScale: 1, dragged: false,
+    abs: false, absWorking: false,
     fx: 0, fy: 0, alpha: 0, contactX: 0, contactY: 0, contactZ: 0, dirX: 0, dirZ: -1,
   };
 }
@@ -260,7 +264,9 @@ export class TyreChassis {
         longScale: w.longScale,
         dragged: w.dragged,
         freeDrag: free?.[i],
+        abs: w.abs,
       });
+      w.absWorking = !!res.abs;
       w.omega = res.omega;
       w.spin -= res.omega * dt;
       w.sliding = res.sliding;
