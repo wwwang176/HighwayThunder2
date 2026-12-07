@@ -54,15 +54,18 @@ const STARTUP_JOIN = 0.05;
 const CRASH_VOLUME = 10 ** (-4 / 20);
 /** A crash's second recording, layered under the first this much quieter (dB). */
 const CRASH_LAYER_DB = -6;
-/** The tyre squeal at its fullest; the nitro's hiss while it burns, its start as it lights (each clip -16 LUFS). */
-const SKID_VOLUME = 0.6;
+/**
+ * The tyre squeal at its fullest (as loud as a rival's close by: 0.6 before, the user's call); the nitro's hiss while
+ * it burns, its start as it lights (each clip -16 LUFS).
+ */
+const SKID_VOLUME = 1;
 const NITRO_VOLUME = 0.125;
 const NITRO_START_VOLUME = 0.1325;
 /**
  * A rival's tyre squeal at its fullest within SKID_OTHERS_REF m (fading beyond it, inversely with distance, at
  * SKID_OTHERS_ROLLOFF of the engines' pace), none past SKID_OTHERS_RANGE m. (At the engines' pace at first - half at
  * 20 m: the rivals pulling away from a car left on the line were loud only their first second; the user's call.)
- * Louder than the player's own (1 to its 0.6, the user's call: 0.6 at first, still too quiet).
+ * As loud as the player's own (the user's call: 0.6 at first, still too quiet).
  */
 const SKID_OTHERS_VOLUME = 1;
 const SKID_OTHERS_REF = 10;

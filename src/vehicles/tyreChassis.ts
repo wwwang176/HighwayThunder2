@@ -26,6 +26,8 @@ export interface ChassisWheel {
   // state
   /** The ABS let its brake off this step (the tyre at its limit braking: faint marks). */
   absWorking: boolean;
+  /** The share of its grip it used this step (tireModel WheelOut.grip): heard nearing its limit. */
+  grip: number;
   omega: number;
   spin: number; // accumulated visual rotation
   susp: number; // current suspension length
@@ -111,7 +113,7 @@ export function makeWheel(
   return {
     ...w,
     omega: 0, spin: 0, susp, steer: 0, inContact: true, sliding: false, slip: 0, load: 0, surface: 1, longScale: 1, dragged: false,
-    abs: false, absWorking: false,
+    abs: false, absWorking: false, grip: 0,
     fx: 0, fy: 0, alpha: 0, contactX: 0, contactY: 0, contactZ: 0, dirX: 0, dirZ: -1,
   };
 }
@@ -267,6 +269,7 @@ export class TyreChassis {
         abs: w.abs,
       });
       w.absWorking = !!res.abs;
+      w.grip = res.grip ?? 0;
       w.omega = res.omega;
       w.spin -= res.omega * dt;
       w.sliding = res.sliding;

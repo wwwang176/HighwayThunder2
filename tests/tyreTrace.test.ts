@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ABS_TRACE, absSqueal, SQUEAL, squealOf, tyreTrace } from '../src/world/tyreTrace';
+import { ABS_TRACE, absSqueal, GRIP_SQUEAL, gripSqueal, SQUEAL, squealOf, tyreTrace } from '../src/world/tyreTrace';
 
 const r = 0.33;
 const wheel = (o: Partial<Parameters<typeof tyreTrace>[0]>) => ({ inContact: true, sliding: false, slip: 0, absWorking: false, omega: 0, r, ...o });
@@ -37,17 +37,17 @@ describe('a tyre\'s marks and smoke (tyreTrace)', () => {
 });
 
 describe('a tyre\'s squeal by its slip (squealOf)', () => {
-  it('as before from SQUEAL.start: full at SQUEAL.full, rising straight there', () => {
+  it('none without a slide; from a tyre at its limit\'s (SQUEAL.limit, half a full one) rising straight to all of it at SQUEAL.full', () => {
+    expect(SQUEAL.limit).toBe(0.5);
+    expect(squealOf(0)).toBe(0);
+    expect(squealOf(0.01)).toBeCloseTo(SQUEAL.limit, 2);
+    expect(squealOf(SQUEAL.full / 2)).toBeCloseTo((SQUEAL.limit + 1) / 2);
     expect(squealOf(SQUEAL.full)).toBe(1);
     expect(squealOf(SQUEAL.full + 5)).toBe(1);
-    expect(squealOf(SQUEAL.start + (SQUEAL.full - SQUEAL.start) * 0.6)).toBeCloseTo(0.6);
   });
 
-  it('a little slip heard too, quietly: none under SQUEAL.from, SQUEAL.low by SQUEAL.lowAt and on to SQUEAL.start (traction control\'s ~1 m/s off the line)', () => {
-    expect(squealOf(SQUEAL.from - 0.05)).toBe(0);
-    expect(squealOf((SQUEAL.from + SQUEAL.lowAt) / 2)).toBeCloseTo(SQUEAL.low / 2);
-    expect(squealOf(1)).toBeCloseTo(SQUEAL.low);
-    expect(squealOf(SQUEAL.start)).toBeCloseTo(SQUEAL.low);
+  it('a tyre sliding never quieter than one at its limit', () => {
+    expect(squealOf(1)).toBeGreaterThanOrEqual(gripSqueal([{ inContact: true, sliding: false, grip: 1, omega: at(100), r }]));
   });
 
   it('never quieter for more slip', () => {
@@ -56,6 +56,21 @@ describe('a tyre\'s squeal by its slip (squealOf)', () => {
       expect(squealOf(s)).toBeGreaterThanOrEqual(was - 1e-12);
       was = squealOf(s);
     }
+  });
+});
+
+describe('a car\'s tyres heard nearing their limit, not sliding (gripSqueal)', () => {
+  const g = (grip: number, o: Partial<Parameters<typeof gripSqueal>[0][number]> = {}) => ({ inContact: true, sliding: false, grip, omega: at(100), r, ...o });
+
+  it('none under GRIP_SQUEAL.from of the grip, rising to SQUEAL.limit (half a full squeal) at all of it', () => {
+    expect(gripSqueal([g(GRIP_SQUEAL.from - 0.01)])).toBe(0);
+    expect(gripSqueal([g((GRIP_SQUEAL.from + 1) / 2)])).toBeCloseTo(SQUEAL.limit / 2);
+    expect(gripSqueal([g(1)])).toBeCloseTo(SQUEAL.limit);
+    expect(gripSqueal([g(0.2), g(1)])).toBeCloseTo(SQUEAL.limit); // (its hardest-worked tyre's)
+  });
+
+  it('none sliding (heard by its slip), off the ground, or barely rolling', () => {
+    expect(gripSqueal([g(1, { sliding: true }), g(1, { inContact: false }), g(1, { omega: at(GRIP_SQUEAL.fromKmh - 1) })])).toBe(0);
   });
 });
 
