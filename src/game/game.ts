@@ -91,7 +91,7 @@ import { Sparks } from '../world/sparks';
 import { smokeKick, smokeLightFromSpot, TireSmoke } from '../world/tireSmoke';
 import { absSquealSlip, tyreTrace } from '../world/tyreTrace';
 import { GameFlow, picksCars, type Phase } from './gameState';
-import { FINISHED_SPEED, GRID_REV, PLAYER_BOX_ID, RaceView, RIVAL_COLORS, Rivals } from './rivals';
+import { FINISHED_SPEED, GRID_REV, gridRevStart, gridRevStep, PLAYER_BOX_ID, RaceView, RIVAL_COLORS, Rivals } from './rivals';
 import { Police } from './police';
 import { bustAllowed, type Racer } from './policeLogic';
 import { BustShow, bustRecoverScale, bustVolume } from './bustShow';
@@ -283,6 +283,8 @@ export class Game {
   aiDriver: Driver | null = null;
   /** The AI drives the player's car (toggled with I). */
   aiActive = false;
+  /** The AI's revving on the grid when it has the player's car in the countdown (as the rivals': GRID_REV). */
+  private gridRev = gridRevStart();
   /** AI strength: its top speed. */
   readonly aiSettings = { speedCapKmh: 300 };
   /** The rivals' top speed at the race's difficulty: this share of their car's own (the tuning panel's AI top speed when that is lower). */
@@ -817,6 +819,7 @@ export class Game {
   /** The countdown on (the intro's last shot still coming round into place): its bars away, the HUD in. */
   private startCountdown(): void {
     this.flow.beginCountdown();
+    this.gridRev = gridRevStart();
     this.sound.countdownBeat(false, IMPACT_PEAK); // (3, from its loudest: the next beats and the green ahead of them, fixedStep)
     this.overlay.show(false);
   }
@@ -1340,6 +1343,7 @@ export class Game {
     if (this.aiActive) {
       this.humanMaxSpeed = this.player.params.maxSpeed;
       this.aiDriver.reset(this.player.d);
+      this.gridRev = gridRevStart(); // (taken in the countdown: off the throttle a moment first, as the rivals start)
     } else this.player.params.maxSpeed = this.humanMaxSpeed;
   }
 
@@ -1388,9 +1392,11 @@ export class Game {
         // On the grid the brake is held for the player, whatever else they press: with the throttle that is a
         // burnout (revving on the line, smoke), let go of at the green. Off the throttle it is held (a brake
         // alone at a standstill selects reverse). The nitro stays full for the start, the handbrake off.
-        // The AI (if it has the car) plans from GRID_REV.planAhead s before the green, so it has a plan at the green.
-        if (this.aiActive && this.aiDriver && !this.inputOverride && this.flow.countdown <= GRID_REV.planAhead) this.aiDrive(this.aiDriver, Infinity);
-        const keys = this.inputOverride ?? this.driving();
+        // The AI (if it has the car) revs it as the rivals do (GRID_REV), the keys not its; it plans from
+        // GRID_REV.planAhead s before the green, so it has a plan at the green.
+        const ai = this.aiActive && this.aiDriver && !this.inputOverride;
+        if (ai && this.flow.countdown <= GRID_REV.planAhead) this.aiDrive(this.aiDriver!, Infinity);
+        const keys = ai ? { brake: 0, steer: 0, throttle: gridRevStep(this.gridRev, PHYSICS_DT, this.flow.countdown) ? 1 : 0 } : this.inputOverride ?? this.driving();
         return keys.throttle > 0 ? { ...keys, brake: 1, handbrake: false, nitro: false } : { ...keys, brake: 0, hold: true, handbrake: false, nitro: false };
       }
       default:
@@ -2221,7 +2227,7 @@ export class Game {
       rpm: this.player.gaugeRpm,
       nitro: this.player.nitro.level,
       nitroOn: this.player.nitro.active,
-      aiDriving: this.aiActive && this.flow.phase === 'racing',
+      aiDriving: this.aiActive && (this.flow.phase === 'racing' || this.flow.phase === 'countdown'),
       place: this.rivals.rank(this.player.lead, this.flow.finishTime),
       shake: this.rig.shaken,
       busted: this.busting,
