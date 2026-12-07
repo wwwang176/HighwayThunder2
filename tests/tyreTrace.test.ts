@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ABS_TRACE, absSquealSlip, tyreTrace } from '../src/world/tyreTrace';
+import { ABS_TRACE, absSqueal, SQUEAL, squealOf, tyreTrace } from '../src/world/tyreTrace';
 
 const r = 0.33;
 const wheel = (o: Partial<Parameters<typeof tyreTrace>[0]>) => ({ inContact: true, sliding: false, slip: 0, absWorking: false, omega: 0, r, ...o });
@@ -36,19 +36,43 @@ describe('a tyre\'s marks and smoke (tyreTrace)', () => {
   });
 });
 
-describe('a car\'s tyres heard braking under the ABS (absSquealSlip)', () => {
-  const squeal = (slip: number) => Math.min(1, Math.max(0, (slip - 1.5) / 10)); // (sound.ts's)
+describe('a tyre\'s squeal by its slip (squealOf)', () => {
+  it('as before from SQUEAL.start: full at SQUEAL.full, rising straight there', () => {
+    expect(squealOf(SQUEAL.full)).toBe(1);
+    expect(squealOf(SQUEAL.full + 5)).toBe(1);
+    expect(squealOf(SQUEAL.start + (SQUEAL.full - SQUEAL.start) * 0.6)).toBeCloseTo(0.6);
+  });
 
-  it('faint: at most ABS_TRACE.squeal of a full squeal, the faster the more, none slow', () => {
-    const top = absSquealSlip([wheel({ absWorking: true, omega: at(ABS_TRACE.full + 30) })]);
-    expect(squeal(top)).toBeCloseTo(ABS_TRACE.squeal);
-    const mid = absSquealSlip([wheel({ absWorking: true, omega: at((ABS_TRACE.from + ABS_TRACE.full) / 2) })]);
-    expect(squeal(mid)).toBeGreaterThan(0);
-    expect(squeal(mid)).toBeLessThan(ABS_TRACE.squeal);
-    expect(absSquealSlip([wheel({ absWorking: true, omega: at(ABS_TRACE.from - 5) })])).toBe(0);
+  it('a little slip heard too: none under SQUEAL.from, SQUEAL.low by SQUEAL.lowAt and on to SQUEAL.start (traction control\'s ~1 m/s off the line)', () => {
+    expect(squealOf(SQUEAL.from - 0.05)).toBe(0);
+    expect(squealOf((SQUEAL.from + SQUEAL.lowAt) / 2)).toBeCloseTo(SQUEAL.low / 2);
+    expect(squealOf(1)).toBeCloseTo(SQUEAL.low);
+    expect(squealOf(SQUEAL.start)).toBeCloseTo(SQUEAL.low);
+  });
+
+  it('never quieter for more slip', () => {
+    let was = 0;
+    for (let s = 0; s <= 14; s += 0.05) {
+      expect(squealOf(s)).toBeGreaterThanOrEqual(was - 1e-12);
+      was = squealOf(s);
+    }
+  });
+});
+
+describe('a car\'s tyres heard braking under the ABS (absSqueal)', () => {
+  it('at most ABS_TRACE.squeal of a full squeal, the faster the more, none slow', () => {
+    expect(absSqueal([wheel({ absWorking: true, omega: at(ABS_TRACE.squealFull + 30) })])).toBeCloseTo(ABS_TRACE.squeal);
+    const mid = absSqueal([wheel({ absWorking: true, omega: at((ABS_TRACE.squealFrom + ABS_TRACE.squealFull) / 2) })]);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(ABS_TRACE.squeal);
+    expect(absSqueal([wheel({ absWorking: true, omega: at(ABS_TRACE.squealFrom - 5) })])).toBe(0);
+  });
+
+  it('heard well below the marks: a stop from 100 km/h squeals at a quarter of a full one or more', () => {
+    expect(absSqueal([wheel({ absWorking: true, omega: at(100) })])).toBeGreaterThanOrEqual(0.25);
   });
 
   it('none without the ABS at work, or off the ground', () => {
-    expect(absSquealSlip([wheel({ omega: at(200) }), wheel({ inContact: false, absWorking: true, omega: at(200) })])).toBe(0);
+    expect(absSqueal([wheel({ omega: at(200) }), wheel({ inContact: false, absWorking: true, omega: at(200) })])).toBe(0);
   });
 });

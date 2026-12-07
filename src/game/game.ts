@@ -89,7 +89,7 @@ import { surfaceMesh } from '../road/surface';
 import { SkidMarks } from '../world/skidMarks';
 import { Sparks } from '../world/sparks';
 import { smokeKick, smokeLightFromSpot, TireSmoke } from '../world/tireSmoke';
-import { absSquealSlip, tyreTrace } from '../world/tyreTrace';
+import { absSqueal, squealOf, tyreTrace } from '../world/tyreTrace';
 import { GameFlow, picksCars, type Phase } from './gameState';
 import { FINISHED_SPEED, GRID_REV, PLAYER_BOX_ID, RaceView, RIVAL_COLORS, Rivals } from './rivals';
 import { Police } from './police';
@@ -127,8 +127,8 @@ const TRAFFIC_AWAKE = 120;
 // 200 m before that: some 46 cars in full)
 /** Another car's tyres smoke only this near the player (m). */
 const SMOKE_RANGE = 100;
-/** A car's tyres as heard (the squeal's slip, m/s): sliding, by their slip; braking under the ABS, faint (absSquealSlip). */
-const heardSlip = (car: PlayerCar): number => Math.max(car.maxSlip, absSquealSlip(car.wheels));
+/** A car's tyres as heard (0..1 of a full squeal): sliding, by their slip (squealOf); braking under the ABS (absSqueal). */
+const heardSqueal = (car: PlayerCar): number => Math.max(squealOf(car.maxSlip), absSqueal(car.wheels));
 const HOLD: DriveInput = { throttle: 0, brake: 0, steer: 0, hold: true };
 const ROLL_OUT: DriveInput = { throttle: 0, brake: 0.35, steer: 0 };
 /** Busted (its slow motion): hands off. */
@@ -2016,22 +2016,22 @@ export class Game {
   private heardSkids(): SkidSource[] {
     const list = this.rivals.list, out = this.skidSources;
     for (let i = 0; i < list.length; i++) {
-      const s = (out[i] ??= { pos: { x: 0, y: 0, z: 0 }, slip: 0 }), p = list[i].car.mesh.position;
+      const s = (out[i] ??= { pos: { x: 0, y: 0, z: 0 }, squeal: 0 }), p = list[i].car.mesh.position, pose = list[i].car.showPose;
       s.pos.x = p.x; s.pos.y = p.y; s.pos.z = p.z;
-      s.slip = list[i].car.showPose?.slip ?? heardSlip(list[i].car); // (drawn drifting in an intro: squealing as drawn)
+      s.squeal = pose ? squealOf(pose.slip) : heardSqueal(list[i].car); // (drawn drifting in an intro: squealing as drawn)
     }
     let n = list.length;
     // (the police cars' too - a parked one silent)
     for (const q of this.police?.list ?? []) {
-      const s = (out[n++] ??= { pos: { x: 0, y: 0, z: 0 }, slip: 0 }), p = q.car.mesh.position;
+      const s = (out[n++] ??= { pos: { x: 0, y: 0, z: 0 }, squeal: 0 }), p = q.car.mesh.position;
       s.pos.x = p.x; s.pos.y = p.y; s.pos.z = p.z;
-      s.slip = q.state === 'parked' ? 0 : heardSlip(q.car);
+      s.squeal = q.state === 'parked' ? 0 : heardSqueal(q.car);
     }
     const pose = this.player.showPose;
     if (pose) {
-      const s = (out[n++] ??= { pos: { x: 0, y: 0, z: 0 }, slip: 0 }), p = this.player.mesh.position;
+      const s = (out[n++] ??= { pos: { x: 0, y: 0, z: 0 }, squeal: 0 }), p = this.player.mesh.position;
       s.pos.x = p.x; s.pos.y = p.y; s.pos.z = p.z;
-      s.slip = pose.slip;
+      s.squeal = squealOf(pose.slip);
     }
     out.length = n;
     return out;
@@ -2190,7 +2190,7 @@ export class Game {
     const heli = this.helicopter?.flying ? this.helicopter : null;
     // (half as loud in a bust's slow motion, the user's call: with all the race's sound now - setDuck - not its own too)
     this.sound.setRotor(heli?.position ?? null, heli?.velocity ?? STILL, this.ear(), play, this.flow.phase === 'racing' || this.flow.phase === 'finished');
-    this.sound.setSkid(this.flow.phase === 'title' || drawn ? 0 : heardSlip(this.player));
+    this.sound.setSkid(this.flow.phase === 'title' || drawn ? 0 : heardSqueal(this.player));
     this.sound.setOtherSkids(this.heardSkids(), this.ear(), this.flow.phase !== 'title');
     this.sound.setNitro(this.flow.phase !== 'title' && this.player.nitro.active);
     const pv = this.player.body.linvel();
