@@ -4,7 +4,7 @@ import { PHYSICS_DT } from '../config';
 import { laneCenter } from '../road/coords';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
 import { EntityRef, PLAYER_GROUPS, PhysicsWorld, RIVAL_GROUPS } from '../physics/physicsWorld';
-import { arcadeEnterFrom, arcadeShare, arcadeTurn, CarParams, DriveInput, driveCommand, DriveMode, escPowerTrim, escTargetYawRate, escTorque, freeDrag, freeRevs, Gearbox, revsFalling, heelToeRevs, HEEL_TOE, rollInfluenceAt, shuntRevs, limiterBounce, LIMITER_SHARE, SHUNT_MIN_SPEED, SHUNT_OFF, SHUNT_ON, smoothSteer, aeroGripScale, pressureGripScale, steerAngle, tractionTrim, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin } from './handling';
+import { arcadeEnterFrom, arcadeShare, arcadeTurn, CarParams, DriveInput, driveCommand, DriveMode, drivenOmega, escPowerTrim, escTargetYawRate, escTorque, freeDrag, freeRevs, Gearbox, revsFalling, heelToeRevs, HEEL_TOE, rollInfluenceAt, shuntRevs, limiterBounce, LIMITER_SHARE, SHUNT_MIN_SPEED, SHUNT_OFF, SHUNT_ON, smoothSteer, aeroGripScale, pressureGripScale, steerAngle, tractionTrim, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin } from './handling';
 import { CarSpec, CarStyle, STREET_RACER } from './cars';
 import { Nitro, NITRO } from './nitro';
 import { outlineOf, reachAhead } from './outline';
@@ -207,6 +207,8 @@ export class PlayerCar {
   private launchShare = 1;
   /** Of the drive, what traction control lets through (CarParams.tractionSlip, tractionTrim). */
   private tractionShare = 1;
+  /** In a burnout last step (four-wheel drive: the rears alone driven then). */
+  private burnoutWas = false;
   /** Drift assist (CarParams.drift): how much it drifts (0..1: driftShare, by its slide). */
   private driftNow = 0;
   /** The body's slide (rad, signed) last step: its growing, for the drift assist's limit. */
@@ -559,16 +561,19 @@ export class PlayerCar {
     const targetThrottle = input.throttle;
     this.throttle += Math.sign(targetThrottle - this.throttle) * Math.min(Math.abs(targetThrottle - this.throttle), p.throttleRise * dt);
 
-    // Engine power is limited by how fast the driven wheels turn (wheelspin eats power).
+    // Engine power is limited by how fast the driven wheels turn (wheelspin eats power). Four-wheel drive (frontDrive):
+    // the front axle's too, by its share (a burnout: the rears alone, the front brakes holding the car).
+    const fd = this.burnoutWas ? 0 : (p.frontDrive ?? 0);
     const rearOmega = (this.wheels[2].omega + this.wheels[3].omega) / 2;
+    const driveOmega = drivenOmega((this.wheels[0].omega + this.wheels[1].omega) / 2, rearOmega, fd);
     const gear = this.gearbox.gear, wasShifting = this.gearbox.shifting, heard = this.heardRpm;
-    this.gearbox.update(this.vLong, dt, p, rearOmega);
+    this.gearbox.update(this.vLong, dt, p, driveOmega);
     // Displayed / audible rpm bounces off the limiter but never far past it; it winds down, not drops, as the
     // wheels slow (revsFalling) - but for a shift, whose own fall (the gearbox's) is the gearbox's speed.
     // (the driven wheels off the ground - rolled over, flying - off the throttle the engine let go of them: freeRevs)
-    const rearFree = this.wheels[2].load <= 0 && this.wheels[3].load <= 0;
-    const wheelRevs = this.gearbox.engineRpm(rearOmega, p);
-    const revs = Math.min(p.redline * 1.03, rearFree ? freeRevs(wheelRevs, this.gearbox.engineRpm(this.vLong / p.wheelRadius, p), this.throttle) : wheelRevs);
+    const drivenFree = this.wheels[2].load <= 0 && this.wheels[3].load <= 0 && (fd === 0 || (this.wheels[0].load <= 0 && this.wheels[1].load <= 0));
+    const wheelRevs = this.gearbox.engineRpm(driveOmega, p);
+    const revs = Math.min(p.redline * 1.03, drivenFree ? freeRevs(wheelRevs, this.gearbox.engineRpm(this.vLong / p.wheelRadius, p), this.throttle) : wheelRevs);
     const shifting = this.gearbox.shifting || this.gearbox.gear !== gear;
     this.baseRpm = shifting ? revs : revsFalling(this.baseRpm, revs, dt);
     // The drive biting again - an upshift's, or the throttle back on (driving) after it was let off: the
@@ -594,9 +599,11 @@ export class PlayerCar {
     const limit = boost ? { ...p, maxSpeed: p.maxSpeed * NITRO.topSpeed } : p;
     const cmd = driveCommand({ ...input, throttle: this.throttle }, this.vLong, limit, this.driveMode);
     this.driveMode = cmd.mode;
+    this.burnoutWas = !!cmd.burnout;
+    const frontShare = cmd.burnout ? 0 : (p.frontDrive ?? 0); // (the drive's to the front axle, now)
     // Forward drive comes from the engine through the current gear (reverse keeps
     // the simple pedal force). The rev limiter bounds wheelspin.
-    if (cmd.engineForce > 0) cmd.engineForce = this.gearbox.wheelTorque(this.throttle, rearOmega, p) / p.wheelRadius;
+    if (cmd.engineForce > 0) cmd.engineForce = this.gearbox.wheelTorque(this.throttle, driveOmega, p) / p.wheelRadius;
     if (boost && this.driveMode === 'D') cmd.engineForce *= NITRO.force * (p.nitroForce ?? 1);
     // Stability control also trims power once the car is sliding sideways (never all of it: escPowerTrim) - the less
     // the more it drifts (the throttle the driver's).
@@ -613,7 +620,7 @@ export class PlayerCar {
       const rearLat = this.vLat + this.body.angvel().y * (p.wheelbase / 2 + p.comFwd);
       const rearSlipAngle = Math.abs(Math.atan2(rearLat, Math.max(Math.abs(this.vLong), 1)));
       const hold = Math.exp(-Math.max(0, rearSlipAngle - LAUNCH_ALIGNED) / LAUNCH_FADE);
-      const slip = rearOmega * p.wheelRadius - this.vLong;
+      const slip = driveOmega * p.wheelRadius - this.vLong; // (the driven wheels': four-wheel drive, both axles by their shares)
       // (Learning as much as it holds: let go in a slide, it comes back where it left off.)
       this.launchTrim = Math.min(1, Math.max(LAUNCH_LEAST, this.launchTrim + hold * LAUNCH_RATE * dt * ((p.launchSlip - slip) / p.launchSlip)));
       this.launchShare = 1 - hold * (1 - this.launchTrim);
@@ -624,18 +631,21 @@ export class PlayerCar {
     // (the more it drifts, the less of it: a drift is the tail on wheelspin)
     if (p.tractionSlip !== undefined && cmd.engineForce > 0 && !cmd.burnout && dw < 1) {
       const turn = yawRate * HALF_TRACK;
-      const slip = Math.max(this.wheels[2].omega * p.wheelRadius - (this.vLong + turn), this.wheels[3].omega * p.wheelRadius - (this.vLong - turn));
+      let slip = Math.max(this.wheels[2].omega * p.wheelRadius - (this.vLong + turn), this.wheels[3].omega * p.wheelRadius - (this.vLong - turn));
+      // (four-wheel drive: the front tyres' too)
+      if (frontShare > 0) slip = Math.max(slip, this.wheels[0].omega * p.wheelRadius - (this.vLong + turn), this.wheels[1].omega * p.wheelRadius - (this.vLong - turn));
       this.tractionShare = tractionTrim(this.tractionShare, slip, p.tractionSlip, dt);
       cmd.engineForce *= 1 + (this.tractionShare - 1) * (1 - dw);
     } else this.tractionShare = 1;
     // Braking, the tyres' grip straight on times brakeGrip (each car's stopping distance, the user's: the ABS braking at
-    // the tyres' limit stopped them shorter than real cars).
+    // the tyres' limit stopped them shorter than real cars), the rears' times rearBrakeGrip too (the police SUV's: its
+    // rear tyres' grip, made for pulling away, braked at a road car's share).
     const braking = cmd.brake > 0 && !cmd.burnout;
     const bias = p.brakeFrontBias;
     let frontLong = 1, rearLong = 1;
-    if (braking && p.brakeGrip !== undefined) {
-      frontLong *= p.brakeGrip;
-      rearLong *= p.brakeGrip;
+    if (braking) {
+      frontLong *= p.brakeGrip ?? 1;
+      rearLong *= (p.brakeGrip ?? 1) * (p.rearBrakeGrip ?? 1);
     }
     rearLong *= p.rearLongGrip ?? 1;
     const brakeTorqueFront = (input.hold ? 1 : cmd.brake) * p.brakeForceMax * bias * 0.5 * p.wheelRadius;
@@ -645,7 +655,9 @@ export class PlayerCar {
     // clutch down) - skidding, the rear tyres lose their grip sideways, the tail steps out.
     const lever = !!input.handbrake && !input.hold;
     if (lever) brakeTorqueRear = Math.max(brakeTorqueRear, HANDBRAKE * p.brakeForceMax * 0.5 * p.wheelRadius);
-    const driveTorqueRear = lever ? 0 : cmd.engineForce * 0.5 * p.wheelRadius;
+    // (each axle its share of the drive: four-wheel drive's front one frontShare, the rest the rear's)
+    const driveTorqueRear = lever ? 0 : (1 - frontShare) * cmd.engineForce * 0.5 * p.wheelRadius;
+    const driveTorqueFront = lever ? 0 : frontShare * cmd.engineForce * 0.5 * p.wheelRadius;
     setBrake(this.lights, this.showBrake ?? (cmd.brake > 0 && (Math.abs(this.vLong) > 0.5 || !!cmd.burnout)));
 
     // Limited-slip diff: torque moves from the faster-spinning rear wheel to the slower one,
@@ -675,7 +687,8 @@ export class PlayerCar {
     const brakes = [brakeTorqueFront, brakeTorqueFront, brakeTorqueRear, brakeTorqueRear];
     // (the driven wheels off the ground: the driveline dragging them down off the throttle - freeDrag)
     const free = freeDrag(this.gearbox, p, this.vLong, this.throttle);
-    this.chassis.step(dt, [steerAngleCmd, steerAngleCmd, 0, 0], [0, 0, driveTorqueRear - lsd, driveTorqueRear + lsd], brakes, [undefined, undefined, free, free]);
+    const frontFree = frontShare > 0 ? free : undefined;
+    this.chassis.step(dt, [steerAngleCmd, steerAngleCmd, 0, 0], [driveTorqueFront, driveTorqueFront, driveTorqueRear - lsd, driveTorqueRear + lsd], brakes, [frontFree, frontFree, free, free]);
     // The brake discs heated by what their brakes take out of the wheels, cooled by the air - each wheel as if turning
     // at least with the road (the ABS keeps them turning; under a crawl, or a car without it, a locked disc would take
     // in nothing: heated as a real car's), but for the handbrake's rear wheels, locked as they are.

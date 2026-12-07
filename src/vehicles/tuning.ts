@@ -148,9 +148,9 @@ export const TUNE_ITEMS: TuneItem[] = [
   },
   {
     key: 'brakeBias', kind: 'feel', left: 'forward: steady braking turning, stops longer', right: 'rearward: the tail steps out braking turning',
-    // (The brakes' split moved, under the ABS: forward the rear tyres brake less than they could - 200-0 some 16 m
-    // longer -, the tail steadier braking turning; rearward the rears braked to their limit, their grip shared, the
-    // tail livelier (a degree or so at 150 km/h: the ABS keeps every tyre rolling).)
+    // (The brakes' split moved off each car's ideal one, under the ABS: forward the rear tyres brake less than they
+    // could, the tail steadier braking turning; rearward the rears braked harder, their grip shared, the tail livelier
+    // (under a degree at 150 km/h: the ABS keeps every tyre rolling). Either way 200-0 0.4-2.8 m longer.)
     metric: 'brakeTurnSlip', asWritten: true,
     apply: (p, x) => {
       p.brakeFrontBias -= 0.2 * x;

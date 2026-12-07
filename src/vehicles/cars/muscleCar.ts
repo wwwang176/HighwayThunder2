@@ -59,8 +59,8 @@ export const MUSCLE_CAR: CarSpec = {
     power: 598_500, // 743 kW at 1800 kg (520_000 before: 646 kW)
     engineTorque: 990, // 900 before
     maxSpeed: 72, // ~260 km/h
-    brakeFrontBias: 0.7, // under the ABS, braking and steering hard the tail swings out 4 / 8 / 11° at 80 / 120 / 200 km/h and comes back
-    brakeGrip: 0.875, // (100-0 37 m, the user's: streetRacer.ts)
+    brakeFrontBias: 0.64, // its ideal split (0.62 at 100 km/h, 0.66 at 200: streetRacer.ts); under the ABS, braking and steering hard the tail swings out 4 / 9 / 12° at 80 / 120 / 200 km/h and comes back
+    brakeGrip: 0.867, // (100-0 37 m, the user's: streetRacer.ts)
     dragK: 0.5,
     // Soft springs need the travel: at 20 cm they bottomed out in a turn and the car rolled over.
     suspensionRest: 0.42,
@@ -105,16 +105,16 @@ export const MUSCLE_CAR: CarSpec = {
       [200, 5.1],
       [250, 3.3],
     ],
-    // Measured 2026-12-07 under the ABS, 70 % front, brakeGrip 0.875 (before, 88 %, the fronts locked: 8.6 / 8.6 / 9 /
-    // 10.2 / 11.6 / 12.6 / 13.8).
+    // Measured 2026-12-07 under the ABS, its ideal split (before, 88 %, the fronts locked: 8.6 / 8.6 / 9 / 10.2 / 11.6
+    // / 12.6 / 13.8).
     brake: [
-      [0, 10.3],
-      [50, 10.3],
+      [0, 10.4],
+      [50, 10.4],
       [100, 11.5],
-      [150, 13.8],
-      [200, 16],
-      [250, 17.3],
-      [300, 18.4],
+      [150, 13.9],
+      [200, 16.3],
+      [250, 17.7],
+      [300, 19.1],
     ],
     // Measured 2026-11-13, its diff freeing the wheels' rolling round a bend (lsdTurnFree; before: 8.9 / 8.9 / 10.2 /
     // 12.3 / 14.5 / 15.3 / 15.4).
@@ -130,7 +130,7 @@ export const MUSCLE_CAR: CarSpec = {
     // Measured 2026-11-18 as set up for the mountain road (training/mountainGrip.train.ts).
     mountain: {
       latAccel: [[0, 12.4], [50, 12.4], [75, 14.4], [100, 15.9], [125, 17.5], [150, 19.3], [175, 20.8], [200, 22.2], [250, 23.8]],
-      brake: [[0, 15.3], [50, 15.3], [75, 15.7], [100, 16.3], [125, 17], [150, 17.4], [175, 17.8], [200, 18.1], [250, 18.7]], // (2026-12-07, the ABS)
+      brake: [[0, 15.2], [50, 15.2], [75, 15.5], [100, 16.2], [125, 17], [150, 17.6], [175, 17.9], [200, 18.1], [250, 18.8]], // (2026-12-07, the ABS)
       accel: [[0, 4.4], [10, 11.1], [20, 13.9], [30, 7.9], [40, 8.5], [50, 9.3], [60, 9], [70, 9.3], [80, 9.8], [90, 10.4], [100, 5.6], [110, 9.5], [120, 9.8], [130, 9.3], [140, 4.8], [150, 6.4], [160, 6.2], [170, 6.1], [180, 6], [190, 5.6], [200, 5.1], [210, 3.2], [220, 4.4], [230, 4], [240, 3.7], [250, 3.3]],
     },
     tracker: MUSCLE_CAR_TRACKER,

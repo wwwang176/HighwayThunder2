@@ -1,9 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import { BURNOUT_SPEED, DEFAULT_CAR, driveCommand, smoothSteer, Gearbox, GEAR_TOP_KMH, steerAngle, steerRange, escTargetYawRate, escYawCap, escTorque, effectiveMu, rollInfluenceAt, aeroGripScale, revsFalling, ENGINE_FALL_RATE, heelToeRevs, HEEL_TOE, replaceParams, shuntRevs, SHUNT_RPM, SHUNT_TIME, limiterBounce, LIMITER_BOUNCE_RPM, LIMITER_BOUNCE_HZ, escPowerTrim, ESC_TRIM_FROM, ESC_TRIM_FULL, ESC_TRIM_LEAST, tractionTrim, TRACTION_LEAST, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin, arcadeShare, arcadeEnterFrom, type ArcadeDrift, type DriftAssist } from '../src/vehicles/handling';
 import { withMass } from '../src/vehicles/cars/mass';
-import { freeRevs, freeDrag, FREE_REV_THROTTLE, FREE_WHEEL_FALL } from '../src/vehicles/handling';
+import { drivenOmega, freeRevs, freeDrag, FREE_REV_THROTTLE, FREE_WHEEL_FALL } from '../src/vehicles/handling';
 
 const P = DEFAULT_CAR;
+
+describe('four-wheel drive (drivenOmega, frontDrive)', () => {
+  it('rear drive: the engine turns with the rear wheels', () => {
+    expect(drivenOmega(10, 30)).toBe(30);
+    expect(drivenOmega(10, 30, 0)).toBe(30);
+  });
+
+  it('a centre diff splitting the torque: the engine turns with the axles by their shares', () => {
+    expect(drivenOmega(10, 30, 0.4)).toBeCloseTo(0.4 * 10 + 0.6 * 30);
+    expect(drivenOmega(20, 20, 0.4)).toBeCloseTo(20); // (both rolling with the road: the road's)
+  });
+});
 
 describe('withMass', () => {
   it('a heavier car with every force as much heavier: the same per kilogram, speeds and grip as they were', () => {

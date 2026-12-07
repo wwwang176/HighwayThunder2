@@ -76,6 +76,8 @@ export interface CarParams {
   gripSpeed?: number; // tyre pressure: grip change per 100 km/h from gripPivot (pressureGripScale)
   gripPivot?: number; // km/h it turns about (unset: PRESSURE_PIVOT_KMH)
   brakeGrip?: number; // braking, all four tyres' grip straight on times this (the car's stopping distance)
+  rearBrakeGrip?: number; // braking, the rear tyres' grip straight on times this too (their grip launching and cornering kept)
+  frontDrive?: number; // four-wheel drive: the front axle's share of the drive (a centre diff splitting the torque; unset/0: rear drive)
 }
 
 /** The player car's handling (the street racer: src/vehicles/cars/streetRacer.ts). */
@@ -203,6 +205,15 @@ export const FREE_WHEEL_FALL = 2500;
 export function freeRevs(wheelRevs: number, rollRevs: number, throttle: number): number {
   const k = Math.min(1, Math.max(0, throttle / FREE_REV_THROTTLE));
   return rollRevs + (wheelRevs - rollRevs) * k;
+}
+
+/**
+ * The engine's wheel speed (rad/s) from the axles' (`front`, `rear`): four-wheel drive (CarParams.frontDrive: the
+ * front axle's share of the drive, a centre diff splitting the torque) turns it with the two by their shares; rear
+ * drive (0), with the rear.
+ */
+export function drivenOmega(front: number, rear: number, frontDrive = 0): number {
+  return frontDrive * front + (1 - frontDrive) * rear;
 }
 
 /**
