@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { wrapAngle, approachAngle, reverseView, cameraTargetYaw, lookBackYaw, lookSideYaw, CameraRig, DEFAULT_CAMERA } from '../src/render/cameraRig';
+import { wrapAngle, approachAngle, reverseView, cameraTargetYaw, lookBackYaw, lookSideYaw, CameraRig, DEFAULT_CAMERA, slowShare, followYaw } from '../src/render/cameraRig';
 
 describe('camera helpers', () => {
   it('wrapAngle keeps angles in (-π, π]', () => {
@@ -41,6 +41,32 @@ describe('camera helpers', () => {
   it('uses the car heading when (almost) stopped', () => {
     expect(cameraTargetYaw(0.3, 0, 0, false)).toBeCloseTo(0.3);
     expect(cameraTargetYaw(0.3, 0, 0, true)).toBeCloseTo(0.3 + Math.PI);
+  });
+});
+
+describe('the slow camera', () => {
+  /** How far (rad) the camera trails a car going round at `w` rad/s at `kmh`, once settled (60 fps, 6 s). */
+  const trail = (kmh: number, w: number): number => {
+    const p = DEFAULT_CAMERA;
+    const slow = slowShare(kmh / 3.6, false, p);
+    let car = 0, cam = 0;
+    for (let i = 0; i < 360; i++) {
+      car = wrapAngle(car + w / 60);
+      cam = followYaw(cam, car, 1 / 60, slow, p);
+    }
+    return wrapAngle(car - cam);
+  };
+
+  it('as ever at speed and reversing', () => {
+    const p = DEFAULT_CAMERA;
+    expect(slowShare(80 / 3.6, false, p)).toBe(0);
+    expect(slowShare(5, true, p)).toBe(0);
+    expect(followYaw(0, 0.3, 1 / 60, 0, p)).toBeCloseTo(approachAngle(0, 0.3, 1 - Math.exp(-1 / 60 / p.yawTau)));
+  });
+
+  it('slow, trails a tight turn far enough to see the car\'s side, never far round it', () => {
+    expect(trail(20, 0.56)).toBeGreaterThan(0.3); // a 10 m turn at 20 km/h: ~20 deg (was ~6)
+    expect(trail(20, 1.5)).toBeLessThan(0.9); // turning on the spot nearly: within ~50 deg
   });
 });
 

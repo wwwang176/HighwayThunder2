@@ -62,6 +62,12 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   c.add(camera, 'fovMin', 40, 90, 1).name('FOV 最小');
   c.add(camera, 'fovMax', 50, 110, 1).name('FOV 最大');
   c.add(camera, 'yawTau', 0.02, 1, 0.01).name('轉向跟隨延遲 s');
+  c.add(camera, 'yawTauSlow', 0.02, 2, 0.01).name('低速轉向跟隨延遲 s');
+  c.add(camera, 'yawRateSlow', 0.1, 3, 0.05).name('低速鏡頭最大轉速 rad/s');
+  c.add(camera, 'yawLagFree', 0, 1, 0.01).name('低速落後多少 rad 後加快追');
+  c.add(camera, 'yawCatch', 0, 20, 0.5).name('低速追趕：每 rad 加快 rad/s');
+  c.add(camera, 'slowFull', 5, 100, 1).name('低速鏡頭：全效到 km/h');
+  c.add(camera, 'slowUntil', 10, 150, 1).name('低速鏡頭：到 km/h 消失');
   c.add(camera, 'bob', 0, 0.05, 0.0005).name('路面上下震動 m');
   c.add(camera, 'bobFrom', 0, 1, 0.01).name('路面震動：最高速的幾成開始');
   c.add(camera, 'bobFull', 0, 1, 0.01).name('路面震動：最高速的幾成最大');
