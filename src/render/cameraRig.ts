@@ -11,11 +11,14 @@ export interface CameraParams {
   /**
    * Slow (full up to `slowFull` km/h, reversing too; none from `slowUntil` on), one way of turning toward where it
    * looks, whatever the gap - a tight turn's, or the half turn round as the car starts back: as quick as the gap over
-   * `yawTauSlow` s, at most `yawRateSlow` rad/s, and `yawCatch` rad/s quicker for each rad past `yawLagFree`; its turn
+   * `yawTauSlow` s - or, slower than `yawDistSlow` / 0.55 m/s (~13 km/h), the time the car takes to go `yawDistSlow` m
+   * (from 1.5 m/s: stopped, it comes round all the same): a crawling turn trailed as far as a quicker one -, at most
+   * `yawRateSlow` rad/s, and `yawCatch` rad/s quicker for each rad past `yawLagFree`; its turn
    * gathering and easing off by at most `yawAccel` rad/s each second (and eased off in time to stop at the gap).
    * The car's side seen in a tight turn, the view not swung round with its nose; round to look back in ~0.8 s.
    */
   yawTauSlow: number;
+  yawDistSlow: number;
   yawRateSlow: number;
   yawLagFree: number;
   yawCatch: number;
@@ -47,6 +50,7 @@ export const DEFAULT_CAMERA: CameraParams = {
   // (a 10 m turn at 20 km/h: the camera ~20 deg behind the nose, was ~6; turning ~30 deg/s at most, was the car's 32.
   // Round to look back: ~0.8 s, setting off and stopping eased - ~0.5 at once as at speed too quick, ~1.5 too slow.)
   yawTauSlow: 0.55,
+  yawDistSlow: 2, // (full lock at 5 km/h: ~21 deg behind, was ~10 - the camera stuck behind under ~20 km/h)
   yawRateSlow: 0.5,
   yawLagFree: THREE.MathUtils.degToRad(20),
   yawCatch: 4,
@@ -110,14 +114,23 @@ export function slowShare(speed: number, p: CameraParams): number {
  * The camera's heading `dt` s on toward `target`, and how quick it turns now (rad/s; `rate` the last): as ever
  * (yawTau) at speed, the slow camera's (CameraParams.yawTauSlow) by `slow` share. `dt` 0: held.
  */
-export function followYaw(cam: number, rate: number, target: number, dt: number, slow: number, p: CameraParams): [number, number] {
+export function followYaw(
+  cam: number,
+  rate: number,
+  target: number,
+  dt: number,
+  slow: number,
+  p: CameraParams,
+  speed = Infinity,
+): [number, number] {
   if (dt <= 0) return [cam, rate];
   const lag = wrapAngle(target - cam);
   const fast = (lag * (1 - Math.exp(-dt / p.yawTau))) / dt;
   let turn = fast;
   if (slow > 0) {
     const gap = Math.abs(lag);
-    const most = Math.min(gap / p.yawTauSlow, p.yawRateSlow) + Math.max(0, gap - p.yawLagFree) * p.yawCatch;
+    const tau = Math.max(p.yawTauSlow, p.yawDistSlow / Math.max(1.5, speed));
+    const most = Math.min(gap / tau, p.yawRateSlow) + Math.max(0, gap - p.yawLagFree) * p.yawCatch;
     const want = Math.sign(lag) * Math.min(most, Math.sqrt(2 * p.yawAccel * gap)); // (eased off to stop at the gap)
     const step = p.yawAccel * dt;
     turn = fast + (rate + THREE.MathUtils.clamp(want - rate, -step, step) - fast) * slow;
@@ -192,7 +205,8 @@ export class CameraRig {
       this.yawRate = 0;
       this.initialized = true;
     }
-    [this.camYaw, this.yawRate] = followYaw(this.camYaw, this.yawRate, targetYaw, dt, slowShare(Math.hypot(vel.x, vel.z), p), p);
+    const speed = Math.hypot(vel.x, vel.z);
+    [this.camYaw, this.yawRate] = followYaw(this.camYaw, this.yawRate, targetYaw, dt, slowShare(speed, p), p, speed);
     // Looking back or to a side is an instant cut (like glancing in the mirror, or over a shoulder) and back again:
     // the camera across the car from where it looks, the car in the near side of the view.
     const viewYaw = look === 'back' ? lookBackYaw(carYaw) : look === 'ahead' ? this.camYaw : lookSideYaw(carYaw, look);

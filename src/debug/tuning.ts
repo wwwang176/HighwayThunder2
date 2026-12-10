@@ -63,6 +63,7 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   c.add(camera, 'fovMax', 50, 110, 1).name('FOV 最大');
   c.add(camera, 'yawTau', 0.02, 1, 0.01).name('轉向跟隨延遲 s');
   c.add(camera, 'yawTauSlow', 0.02, 2, 0.01).name('低速轉向跟隨延遲 s');
+  c.add(camera, 'yawDistSlow', 0, 6, 0.1).name('極低速跟隨距離 m（車走多遠鏡頭才跟上）');
   c.add(camera, 'yawRateSlow', 0.1, 3, 0.05).name('低速鏡頭最大轉速 rad/s');
   c.add(camera, 'yawLagFree', 0, 1, 0.01).name('低速落後多少 rad 後加快追');
   c.add(camera, 'yawCatch', 0, 20, 0.5).name('低速追趕：每 rad 加快 rad/s');

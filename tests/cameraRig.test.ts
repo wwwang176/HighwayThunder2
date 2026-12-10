@@ -82,6 +82,17 @@ describe('the slow camera', () => {
     expect(gaps[41]).toBeLessThan(0.7); // ~0.7 s: within ~40 deg
   });
 
+  it('crawling at full lock, trailed as far as a quicker turn (by the way gone, not the time)', () => {
+    const p = DEFAULT_CAMERA;
+    const v = 5 / 3.6, w = v / 4.2; // 5 km/h round a 4.2 m turn
+    let car = 0, cam = 0, rate = 0;
+    for (let i = 0; i < 900; i++) {
+      car = wrapAngle(car + w / 60);
+      [cam, rate] = followYaw(cam, rate, car, 1 / 60, 1, p, v);
+    }
+    expect(wrapAngle(car - cam)).toBeGreaterThan(0.3); // ~21 deg (by the time alone ~10)
+  });
+
   it('slow, trails a tight turn far enough to see the car\'s side, never far round it', () => {
     expect(trail(20, 0.56)).toBeGreaterThan(0.3); // a 10 m turn at 20 km/h: ~20 deg (was ~6)
     expect(trail(20, 1.5)).toBeLessThan(0.9); // turning on the spot nearly: within ~50 deg
