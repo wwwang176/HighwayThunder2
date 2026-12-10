@@ -307,7 +307,10 @@ export class PlayerCar {
       this.body = physics.world.createRigidBody(bodyDesc);
       this.colliders = [];
     } else {
-      this.body = physics.world.createRigidBody(bodyDesc.setCcdEnabled(true));
+      // No CCD: pressed along another car's side, it cut each step's whole travel short (its speed kept) - the
+      // traffic car seen leaping ahead, as if tugged, then thrown off. A step is under a metre, a car's body wider
+      // than that; scraping the rails (planes) it never cut, the same with it or without.
+      this.body = physics.world.createRigidBody(bodyDesc);
       const shapes = spec.collider?.map((pts) => RAPIER.ColliderDesc.convexHull(new Float32Array(pts))!) ?? [
         RAPIER.ColliderDesc.roundCuboid(p.width / 2 - 0.05, 0.3, p.length / 2 - 0.05, 0.05).setTranslation(0, 0.1, 0),
       ];
