@@ -9,7 +9,7 @@ export interface CameraParams {
   fovMax: number;
   yawTau: number; // seconds for the camera heading to catch up with the car
   /**
-   * Slow (full from walking pace to `slowFull` km/h, none from `slowUntil` on): the heading caught up over
+   * Slow (full up to `slowFull` km/h, reversing too; none from `slowUntil` on): the heading caught up over
    * `yawTauSlow` s instead, turning at most `yawRateSlow` rad/s, quicker by `yawCatch` rad/s for each rad it trails
    * the car past `yawLagFree` rad - the car's side seen in a tight turn, the view not swung round with its nose.
    */
@@ -95,14 +95,11 @@ export function cameraTargetYaw(carYaw: number, velX: number, velZ: number, reve
 }
 
 /**
- * How much of the slow camera (0..1): none reversing or at walking pace (where the view flips round, as before), all
- * of it from 3 m/s to `slowFull` km/h, none again from `slowUntil` km/h.
+ * How much of the slow camera (0..1): all of it up to `slowFull` km/h - reversing too, and flipping round to look back
+ * as the car starts back (quick, as at speed, it swung round too fast) - none from `slowUntil` km/h.
  */
-export function slowShare(speed: number, reversing: boolean, p: CameraParams): number {
-  if (reversing) return 0;
-  const up = THREE.MathUtils.clamp((speed - 1) / 2, 0, 1);
-  const down = THREE.MathUtils.clamp((p.slowUntil - speed * 3.6) / Math.max(1, p.slowUntil - p.slowFull), 0, 1);
-  return Math.min(up, down);
+export function slowShare(speed: number, p: CameraParams): number {
+  return THREE.MathUtils.clamp((p.slowUntil - speed * 3.6) / Math.max(1, p.slowUntil - p.slowFull), 0, 1);
 }
 
 /** The camera's heading `dt` s on toward `target`: as ever (yawTau) at speed, the slow camera's by `slow` share. */
@@ -179,7 +176,7 @@ export class CameraRig {
       this.camYaw = targetYaw;
       this.initialized = true;
     }
-    this.camYaw = followYaw(this.camYaw, targetYaw, dt, slowShare(Math.hypot(vel.x, vel.z), this.reversing, p), p);
+    this.camYaw = followYaw(this.camYaw, targetYaw, dt, slowShare(Math.hypot(vel.x, vel.z), p), p);
     // Looking back or to a side is an instant cut (like glancing in the mirror, or over a shoulder) and back again:
     // the camera across the car from where it looks, the car in the near side of the view.
     const viewYaw = look === 'back' ? lookBackYaw(carYaw) : look === 'ahead' ? this.camYaw : lookSideYaw(carYaw, look);
