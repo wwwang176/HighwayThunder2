@@ -64,15 +64,15 @@ describe('the slow camera', () => {
     expect(followYaw(0, 0.3, 1 / 60, 0, p)).toBeCloseTo(approachAngle(0, 0.3, 1 - Math.exp(-1 / 60 / p.yawTau)));
   });
 
-  it('starting back, swings round to look back over ~1.5 s (was ~0.5)', () => {
+  it('starting back, swings round to look back in ~0.8 s (was ~0.5; all slow, ~1.5, too slow)', () => {
     const p = DEFAULT_CAMERA;
     const after = (s: number) => {
       let cam = 0;
-      for (let i = 0; i < s * 60; i++) cam = followYaw(cam, Math.PI - 0.01, 1 / 60, 1, p);
+      for (let i = 0; i < s * 60; i++) cam = followYaw(cam, Math.PI - 0.01, 1 / 60, p.flipSlow, p);
       return Math.abs(wrapAngle(Math.PI - 0.01 - cam));
     };
-    expect(after(0.5)).toBeGreaterThan(1); // still over ~60 deg to go
-    expect(after(2)).toBeLessThan(0.2);
+    expect(after(0.3)).toBeGreaterThan(0.8); // still ~50 deg to go (was ~35)
+    expect(after(0.8)).toBeLessThan(0.2);
   });
 
   it('slow, trails a tight turn far enough to see the car\'s side, never far round it', () => {

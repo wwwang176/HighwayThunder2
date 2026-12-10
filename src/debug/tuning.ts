@@ -68,6 +68,7 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   c.add(camera, 'yawCatch', 0, 20, 0.5).name('低速追趕：每 rad 加快 rad/s');
   c.add(camera, 'slowFull', 5, 100, 1).name('低速鏡頭：全效到 km/h');
   c.add(camera, 'slowUntil', 10, 150, 1).name('低速鏡頭：到 km/h 消失');
+  c.add(camera, 'flipSlow', 0, 1, 0.05).name('倒車轉向後方：低速鏡頭比例');
   c.add(camera, 'bob', 0, 0.05, 0.0005).name('路面上下震動 m');
   c.add(camera, 'bobFrom', 0, 1, 0.01).name('路面震動：最高速的幾成開始');
   c.add(camera, 'bobFull', 0, 1, 0.01).name('路面震動：最高速的幾成最大');

@@ -19,6 +19,8 @@ export interface CameraParams {
   yawCatch: number;
   slowFull: number;
   slowUntil: number;
+  /** Swinging round as the car starts back (or forward again): this share of the slow camera, till within yawLagFree. */
+  flipSlow: number;
   /**
    * The road's shake up and down (m): none up to `bobFrom` of the car's top speed, rising evenly to all of it at
    * `bobFull`; how quick (noise steps a second) at 0 km/h, its rise per km/h, its most.
@@ -48,6 +50,7 @@ export const DEFAULT_CAMERA: CameraParams = {
   yawCatch: 4,
   slowFull: 25,
   slowUntil: 60,
+  flipSlow: 0.5, // (round in ~0.8 s: ~0.5 as at speed was too quick, ~1.5 all slow too slow)
   // The road's small unevenness: half the grass's shake (2.16 cm, Game.grassRumble), as quick.
   bob: 0.0108,
   bobFrom: 1 / 5,
@@ -95,8 +98,8 @@ export function cameraTargetYaw(carYaw: number, velX: number, velZ: number, reve
 }
 
 /**
- * How much of the slow camera (0..1): all of it up to `slowFull` km/h - reversing too, and flipping round to look back
- * as the car starts back (quick, as at speed, it swung round too fast) - none from `slowUntil` km/h.
+ * How much of the slow camera (0..1): all of it up to `slowFull` km/h, reversing too, none from `slowUntil` km/h
+ * (swinging round as the car starts back: `flipSlow` of it, CameraRig.update).
  */
 export function slowShare(speed: number, p: CameraParams): number {
   return THREE.MathUtils.clamp((p.slowUntil - speed * 3.6) / Math.max(1, p.slowUntil - p.slowFull), 0, 1);
@@ -134,6 +137,8 @@ export class CameraRig {
   params = { ...DEFAULT_CAMERA };
   private camYaw = 0;
   private reversing = false;
+  /** Swinging round, the car started back or forward again (till within yawLagFree of where it looks). */
+  private flipping = false;
   private readonly shakes = new ShakeManager();
   private initialized = false;
   /** The camera's shake this frame in the view's terms (m across and up, its tilt in rad): the HUD shakes with it. */
@@ -156,6 +161,7 @@ export class CameraRig {
     // (put back - a new race, a reset - not reversing: kept, a race restarted reversing looked back off the nose
     // through its countdown)
     this.reversing = false;
+    this.flipping = false;
     this.shakes.stop();
     this.shaken = { right: 0, up: 0, roll: 0 };
   }
@@ -170,13 +176,18 @@ export class CameraRig {
     look: Look = 'ahead',
   ): void {
     const p = this.params;
-    this.reversing = reverseView(this.reversing, vForward);
+    const back = reverseView(this.reversing, vForward);
+    if (back !== this.reversing) this.flipping = true;
+    this.reversing = back;
     const targetYaw = cameraTargetYaw(carYaw, vel.x, vel.z, this.reversing);
     if (!this.initialized) {
       this.camYaw = targetYaw;
       this.initialized = true;
+      this.flipping = false;
     }
-    this.camYaw = followYaw(this.camYaw, targetYaw, dt, slowShare(Math.hypot(vel.x, vel.z), p), p);
+    if (this.flipping && Math.abs(wrapAngle(targetYaw - this.camYaw)) < p.yawLagFree) this.flipping = false;
+    const slow = slowShare(Math.hypot(vel.x, vel.z), p) * (this.flipping ? p.flipSlow : 1);
+    this.camYaw = followYaw(this.camYaw, targetYaw, dt, slow, p);
     // Looking back or to a side is an instant cut (like glancing in the mirror, or over a shoulder) and back again:
     // the camera across the car from where it looks, the car in the near side of the view.
     const viewYaw = look === 'back' ? lookBackYaw(carYaw) : look === 'ahead' ? this.camYaw : lookSideYaw(carYaw, look);
