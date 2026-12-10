@@ -9,6 +9,22 @@ export interface CameraParams {
   fovMax: number;
   yawTau: number; // seconds for the camera heading to catch up with the car
   /**
+   * Slow (full up to `slowFull` km/h, reversing too; none from `slowUntil` on), one aim: the way the car goes, less
+   * how far the camera is to trail it - as far as the car turns in `yawTauSlow` s, or, slower than
+   * yawDistSlow / yawTauSlow (~30 km/h), in the time it takes to go `yawDistSlow` m (held at 3 m/s's), so a crawling
+   * turn is trailed as far as a quicker one; easing to `yawLagMost` rad at most. Going straight: none. Turning with
+   * the aim, and toward it as the gap over `yawSettle` s, gathering and easing off by at most `yawAccel` rad/s each
+   * second (eased off in time to stop at it). The car's side seen in a tight turn; round to look back in ~0.8 s, in
+   * line behind it in ~1.4 (trailing and catching up both by the slow delay, ~4 s).
+   */
+  yawTauSlow: number;
+  yawDistSlow: number;
+  yawLagMost: number;
+  yawSettle: number;
+  yawAccel: number;
+  slowFull: number;
+  slowUntil: number;
+  /**
    * The road's shake up and down (m): none up to `bobFrom` of the car's top speed, rising evenly to all of it at
    * `bobFull`; how quick (noise steps a second) at 0 km/h, its rise per km/h, its most.
    */
@@ -30,6 +46,15 @@ export const DEFAULT_CAMERA: CameraParams = {
   fovMin: 62,
   fovMax: 84,
   yawTau: 0.18,
+  // (a 10 m turn at 20 km/h: the camera ~20 deg behind the nose, was ~6; from 10 km/h by the way gone, else ~11.
+  // Round to look back: ~0.8 s, setting off and stopping eased - ~0.5 at once as at speed too quick, ~1.5 too slow.)
+  yawTauSlow: 0.55,
+  yawDistSlow: 4.6,
+  yawLagMost: THREE.MathUtils.degToRad(35),
+  yawSettle: 0.3,
+  yawAccel: 20,
+  slowFull: 25,
+  slowUntil: 60,
   // The road's small unevenness: half the grass's shake (2.16 cm, Game.grassRumble), as quick.
   bob: 0.0108,
   bobFrom: 1 / 5,
@@ -76,6 +101,64 @@ export function cameraTargetYaw(carYaw: number, velX: number, velZ: number, reve
   return approachAngle(headingYaw, motionYaw, k);
 }
 
+/**
+ * How much of the slow camera (0..1): all of it up to `slowFull` km/h, reversing too, none from `slowUntil` km/h.
+ */
+export function slowShare(speed: number, p: CameraParams): number {
+  return THREE.MathUtils.clamp((p.slowUntil - speed * 3.6) / Math.max(1, p.slowUntil - p.slowFull), 0, 1);
+}
+
+/** The car's turn (for how far the slow camera trails it) smoothed over this long (s). */
+const TURN_SMOOTH = 0.15;
+
+/** How far (rad, + behind a turn to + yaw) the slow camera is to trail a car turning `turn` rad/s at `speed` m/s. */
+export function slowTrail(turn: number, speed: number, p: CameraParams): number {
+  const delay = Math.max(p.yawTauSlow, p.yawDistSlow / Math.max(3, speed));
+  return p.yawLagMost * Math.tanh((turn * delay) / p.yawLagMost);
+}
+
+/**
+ * The camera's heading `dt` s on toward `target` (the way the car goes, turning `turn` rad/s), how quick it turns now
+ * (rad/s; `rate` the last), and how far it trails the car's turn now (rad; `trail` the last): as ever (yawTau) at
+ * speed, the slow camera's (CameraParams.yawTauSlow) by `slow` share. `dt` 0: held.
+ *
+ * The trail grows no quicker than the car turns - its aim held, never turned back against the turn (grown as the
+ * car's turn did, setting into a turn the camera swung ~4 deg the wrong way first) - and eases off at once.
+ */
+export function followYaw(
+  cam: number,
+  rate: number,
+  trail: number,
+  target: number,
+  turn: number,
+  dt: number,
+  slow: number,
+  p: CameraParams,
+  speed = Infinity,
+): [number, number, number] {
+  if (dt <= 0) return [cam, rate, trail];
+  const lag = wrapAngle(target - cam);
+  const fast = (lag * (1 - Math.exp(-dt / p.yawTau))) / dt;
+  const want = slowTrail(turn, speed, p);
+  const grows = Math.abs(want) > Math.abs(trail) || Math.sign(want) !== Math.sign(trail);
+  const same = Math.sign(want) === Math.sign(trail);
+  // (and, near it, easing into it: else the camera, held, set off at once at the car's turn)
+  const most = Math.min(Math.abs(turn), Math.abs(same ? want - trail : want) / p.yawSettle) * dt;
+  // (grown from where it was; or, the turn the other way, given up at once and grown from none)
+  const growth = !grows ? 0 : THREE.MathUtils.clamp(same ? want - trail : want, -most, most);
+  const next = !grows ? want : (same ? trail : 0) + growth;
+  const aimTurn = turn - growth / dt; // (the aim's own turn: none while the trail grows its quickest)
+  let now = fast;
+  if (slow > 0) {
+    const gap = wrapAngle(lag - next);
+    const toward = Math.min(Math.abs(gap) / p.yawSettle, Math.sqrt(2 * p.yawAccel * Math.abs(gap))); // (eased off)
+    const aim = aimTurn + Math.sign(gap) * toward;
+    const step = p.yawAccel * dt;
+    now = fast + (rate + THREE.MathUtils.clamp(aim - rate, -step, step) - fast) * slow;
+  }
+  return [wrapAngle(cam + now * dt), now, next];
+}
+
 /** Camera yaw for the look-back view: straight behind the car's nose. */
 export function lookBackYaw(carYaw: number): number {
   return wrapAngle(carYaw + Math.PI);
@@ -97,6 +180,13 @@ export function lookSideYaw(carYaw: number, side: 'left' | 'right'): number {
 export class CameraRig {
   params = { ...DEFAULT_CAMERA };
   private camYaw = 0;
+  /** How quick the camera's heading turns now (rad/s). */
+  private yawRate = 0;
+  /** How quick the way the car goes turns (rad/s, smoothed), and that way last frame. */
+  private carTurn = 0;
+  private lastTarget = 0;
+  /** How far the slow camera trails the car's turn now (rad). */
+  private trail = 0;
   private reversing = false;
   private readonly shakes = new ShakeManager();
   private initialized = false;
@@ -134,13 +224,33 @@ export class CameraRig {
     look: Look = 'ahead',
   ): void {
     const p = this.params;
-    this.reversing = reverseView(this.reversing, vForward);
-    const targetYaw = cameraTargetYaw(carYaw, vel.x, vel.z, this.reversing);
+    const back = reverseView(this.reversing, vForward);
+    const targetYaw = cameraTargetYaw(carYaw, vel.x, vel.z, back);
     if (!this.initialized) {
       this.camYaw = targetYaw;
+      this.yawRate = 0;
+      this.carTurn = 0;
+      this.trail = 0;
       this.initialized = true;
+    } else if (dt > 0 && back === this.reversing) {
+      // (not across the half turn round as the car starts back or forward again)
+      const raw = wrapAngle(targetYaw - this.lastTarget) / dt;
+      this.carTurn += (raw - this.carTurn) * (1 - Math.exp(-dt / TURN_SMOOTH));
     }
-    this.camYaw = wrapAngle(approachAngle(this.camYaw, targetYaw, 1 - Math.exp(-dt / p.yawTau)));
+    this.reversing = back;
+    this.lastTarget = targetYaw;
+    const speed = Math.hypot(vel.x, vel.z);
+    [this.camYaw, this.yawRate, this.trail] = followYaw(
+      this.camYaw,
+      this.yawRate,
+      this.trail,
+      targetYaw,
+      this.carTurn,
+      dt,
+      slowShare(speed, p),
+      p,
+      speed,
+    );
     // Looking back or to a side is an instant cut (like glancing in the mirror, or over a shoulder) and back again:
     // the camera across the car from where it looks, the car in the near side of the view.
     const viewYaw = look === 'back' ? lookBackYaw(carYaw) : look === 'ahead' ? this.camYaw : lookSideYaw(carYaw, look);
