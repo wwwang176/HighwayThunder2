@@ -118,32 +118,45 @@ export function slowTrail(turn: number, speed: number, p: CameraParams): number 
 }
 
 /**
- * The camera's heading `dt` s on toward `target` (the way the car goes, turning `turn` rad/s), and how quick it turns
- * now (rad/s; `rate` the last): as ever (yawTau) at speed, the slow camera's (CameraParams.yawTauSlow) by `slow`
- * share. `dt` 0: held.
+ * The camera's heading `dt` s on toward `target` (the way the car goes, turning `turn` rad/s), how quick it turns now
+ * (rad/s; `rate` the last), and how far it trails the car's turn now (rad; `trail` the last): as ever (yawTau) at
+ * speed, the slow camera's (CameraParams.yawTauSlow) by `slow` share. `dt` 0: held.
+ *
+ * The trail grows no quicker than the car turns - its aim held, never turned back against the turn (grown as the
+ * car's turn did, setting into a turn the camera swung ~4 deg the wrong way first) - and eases off at once.
  */
 export function followYaw(
   cam: number,
   rate: number,
+  trail: number,
   target: number,
   turn: number,
   dt: number,
   slow: number,
   p: CameraParams,
   speed = Infinity,
-): [number, number] {
-  if (dt <= 0) return [cam, rate];
+): [number, number, number] {
+  if (dt <= 0) return [cam, rate, trail];
   const lag = wrapAngle(target - cam);
   const fast = (lag * (1 - Math.exp(-dt / p.yawTau))) / dt;
+  const want = slowTrail(turn, speed, p);
+  const grows = Math.abs(want) > Math.abs(trail) || Math.sign(want) !== Math.sign(trail);
+  const same = Math.sign(want) === Math.sign(trail);
+  // (and, near it, easing into it: else the camera, held, set off at once at the car's turn)
+  const most = Math.min(Math.abs(turn), Math.abs(same ? want - trail : want) / p.yawSettle) * dt;
+  // (grown from where it was; or, the turn the other way, given up at once and grown from none)
+  const growth = !grows ? 0 : THREE.MathUtils.clamp(same ? want - trail : want, -most, most);
+  const next = !grows ? want : (same ? trail : 0) + growth;
+  const aimTurn = turn - growth / dt; // (the aim's own turn: none while the trail grows its quickest)
   let now = fast;
   if (slow > 0) {
-    const gap = wrapAngle(lag - slowTrail(turn, speed, p));
+    const gap = wrapAngle(lag - next);
     const toward = Math.min(Math.abs(gap) / p.yawSettle, Math.sqrt(2 * p.yawAccel * Math.abs(gap))); // (eased off)
-    const want = turn + Math.sign(gap) * toward;
+    const aim = aimTurn + Math.sign(gap) * toward;
     const step = p.yawAccel * dt;
-    now = fast + (rate + THREE.MathUtils.clamp(want - rate, -step, step) - fast) * slow;
+    now = fast + (rate + THREE.MathUtils.clamp(aim - rate, -step, step) - fast) * slow;
   }
-  return [wrapAngle(cam + now * dt), now];
+  return [wrapAngle(cam + now * dt), now, next];
 }
 
 /** Camera yaw for the look-back view: straight behind the car's nose. */
@@ -172,6 +185,8 @@ export class CameraRig {
   /** How quick the way the car goes turns (rad/s, smoothed), and that way last frame. */
   private carTurn = 0;
   private lastTarget = 0;
+  /** How far the slow camera trails the car's turn now (rad). */
+  private trail = 0;
   private reversing = false;
   private readonly shakes = new ShakeManager();
   private initialized = false;
@@ -215,6 +230,7 @@ export class CameraRig {
       this.camYaw = targetYaw;
       this.yawRate = 0;
       this.carTurn = 0;
+      this.trail = 0;
       this.initialized = true;
     } else if (dt > 0 && back === this.reversing) {
       // (not across the half turn round as the car starts back or forward again)
@@ -224,9 +240,10 @@ export class CameraRig {
     this.reversing = back;
     this.lastTarget = targetYaw;
     const speed = Math.hypot(vel.x, vel.z);
-    [this.camYaw, this.yawRate] = followYaw(
+    [this.camYaw, this.yawRate, this.trail] = followYaw(
       this.camYaw,
       this.yawRate,
+      this.trail,
       targetYaw,
       this.carTurn,
       dt,

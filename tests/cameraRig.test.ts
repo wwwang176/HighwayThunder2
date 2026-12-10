@@ -52,12 +52,12 @@ describe('the slow camera', () => {
    */
   const drive = (kmh: number, w: (t: number) => number, secs: number, car0 = 0) => {
     const v = kmh / 3.6;
-    let car = car0, cam = 0, rate = 0;
+    let car = car0, cam = 0, rate = 0, trail = 0;
     const behind: number[] = [], rates: number[] = [];
     for (let i = 0; i < secs * 60; i++) {
       const turn = w(i / 60);
       car = wrapAngle(car + turn / 60);
-      [cam, rate] = followYaw(cam, rate, car, turn, 1 / 60, slowShare(v, p), p, v);
+      [cam, rate, trail] = followYaw(cam, rate, trail, car, turn, 1 / 60, slowShare(v, p), p, v);
       behind.push(wrapAngle(car - cam));
       rates.push(rate);
     }
@@ -69,7 +69,7 @@ describe('the slow camera', () => {
     expect(slowShare(80 / 3.6, p)).toBe(0);
     expect(slowShare(0, p)).toBe(1);
     const k = 1 - Math.exp(-1 / 60 / p.yawTau);
-    expect(followYaw(0, 0, 0.3, 0, 1 / 60, 0, p)[0]).toBeCloseTo(approachAngle(0, 0.3, k));
+    expect(followYaw(0, 0, 0, 0.3, 0, 1 / 60, 0, p)[0]).toBeCloseTo(approachAngle(0, 0.3, k));
   });
 
   it('starting back: round in ~0.8 s, setting off and stopping eased, in line behind in ~1.4 s (was ~4)', () => {
@@ -88,6 +88,19 @@ describe('the slow camera', () => {
     expect(settled(10, 10)).toBeGreaterThan(0.3); // at 10 km/h as far (by the time alone ~11)
     expect(settled(5, 4.2)).toBeGreaterThan(0.3); // full lock at 5 km/h (~10)
     expect(settled(20, 4.2)).toBeLessThanOrEqual(p.yawLagMost); // full lock at 20 km/h: within 35 deg
+  });
+
+  it('setting into a turn, never swings the wrong way first (it did ~4 deg)', () => {
+    const rig = new CameraRig(new THREE.PerspectiveCamera());
+    const v = 15 / 3.6;
+    let yaw = 0, least = 0;
+    for (let i = 0; i < 150; i++) {
+      yaw += ((v / 10) * Math.min(1, Math.max(0, (i / 60 - 0.5) / 0.3))) / 60; // steered into a 10 m turn over 0.3 s
+      rig.update(1 / 60, new THREE.Vector3(), yaw, { x: Math.sin(yaw) * v, z: -Math.cos(yaw) * v }, v, 80);
+      const f = rig.camera.getWorldDirection(new THREE.Vector3());
+      least = Math.min(least, Math.atan2(f.x, -f.z));
+    }
+    expect(least).toBeGreaterThan(-1e-3);
   });
 
   it('straightening out, in line behind in ~1.5 s', () => {
