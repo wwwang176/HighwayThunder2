@@ -49,10 +49,10 @@ describe('the slow camera', () => {
   const trail = (kmh: number, w: number): number => {
     const p = DEFAULT_CAMERA;
     const slow = slowShare(kmh / 3.6, p);
-    let car = 0, cam = 0;
+    let car = 0, cam = 0, rate = 0;
     for (let i = 0; i < 360; i++) {
       car = wrapAngle(car + w / 60);
-      cam = followYaw(cam, car, 1 / 60, slow, p);
+      [cam, rate] = followYaw(cam, rate, car, 1 / 60, slow, p);
     }
     return wrapAngle(car - cam);
   };
@@ -61,18 +61,25 @@ describe('the slow camera', () => {
     const p = DEFAULT_CAMERA;
     expect(slowShare(80 / 3.6, p)).toBe(0);
     expect(slowShare(0, p)).toBe(1);
-    expect(followYaw(0, 0.3, 1 / 60, 0, p)).toBeCloseTo(approachAngle(0, 0.3, 1 - Math.exp(-1 / 60 / p.yawTau)));
+    expect(followYaw(0, 0, 0.3, 1 / 60, 0, p)[0]).toBeCloseTo(approachAngle(0, 0.3, 1 - Math.exp(-1 / 60 / p.yawTau)));
   });
 
-  it('starting back, swings round to look back in ~0.8 s (was ~0.5; all slow, ~1.5, too slow)', () => {
+  it('starting back, one way of turning: round to look back in ~0.8 s, setting off and stopping eased', () => {
     const p = DEFAULT_CAMERA;
-    const after = (s: number) => {
-      let cam = 0;
-      for (let i = 0; i < s * 60; i++) cam = followYaw(cam, Math.PI - 0.01, 1 / 60, p.flipSlow, p);
-      return Math.abs(wrapAngle(Math.PI - 0.01 - cam));
-    };
-    expect(after(0.3)).toBeGreaterThan(0.8); // still ~50 deg to go (was ~35)
-    expect(after(0.8)).toBeLessThan(0.2);
+    const target = Math.PI - 0.01;
+    let cam = 0, rate = 0;
+    const gaps: number[] = [], rates: number[] = [];
+    for (let i = 0; i < 90; i++) {
+      [cam, rate] = followYaw(cam, rate, target, 1 / 60, 1, p);
+      gaps.push(Math.abs(wrapAngle(target - cam)));
+      rates.push(rate);
+    }
+    expect(Math.abs(rates[5])).toBeLessThan(2.5); // setting off: ~115 deg/s at 0.1 s (was ~440 at once)
+    for (let i = 1; i < 90; i++) {
+      expect(Math.abs(rates[i] - rates[i - 1])).toBeLessThanOrEqual(p.yawAccel / 60 + 1e-9); // no jolt
+      expect(gaps[i]).toBeLessThan(gaps[i - 1]); // never back
+    }
+    expect(gaps[41]).toBeLessThan(0.7); // ~0.7 s: within ~40 deg
   });
 
   it('slow, trails a tight turn far enough to see the car\'s side, never far round it', () => {
