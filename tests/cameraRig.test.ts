@@ -45,61 +45,55 @@ describe('camera helpers', () => {
 });
 
 describe('the slow camera', () => {
-  /** How far (rad) the camera trails a car going round at `w` rad/s at `kmh`, once settled (60 fps, 6 s). */
-  const trail = (kmh: number, w: number): number => {
-    const p = DEFAULT_CAMERA;
-    const slow = slowShare(kmh / 3.6, p);
-    let car = 0, cam = 0, rate = 0;
-    for (let i = 0; i < 360; i++) {
-      car = wrapAngle(car + w / 60);
-      [cam, rate] = followYaw(cam, rate, car, 1 / 60, slow, p);
-    }
-    return wrapAngle(car - cam);
-  };
-
-  it('as ever at speed', () => {
-    const p = DEFAULT_CAMERA;
-    expect(slowShare(80 / 3.6, p)).toBe(0);
-    expect(slowShare(0, p)).toBe(1);
-    expect(followYaw(0, 0, 0.3, 1 / 60, 0, p)[0]).toBeCloseTo(approachAngle(0, 0.3, 1 - Math.exp(-1 / 60 / p.yawTau)));
-  });
-
-  it('starting back, one way of turning: round to look back in ~0.8 s, setting off and stopping eased', () => {
-    const p = DEFAULT_CAMERA;
-    const target = Math.PI - 0.01;
-    let cam = 0, rate = 0;
-    const gaps: number[] = [], rates: number[] = [];
-    for (let i = 0; i < 90; i++) {
-      [cam, rate] = followYaw(cam, rate, target, 1 / 60, 1, p);
-      gaps.push(Math.abs(wrapAngle(target - cam)));
+  const p = DEFAULT_CAMERA;
+  /**
+   * A car going round at `w(t)` rad/s at `kmh` (60 fps, `secs` s), the camera after it: how far behind (rad)
+   * each frame, its turn (rad/s) each frame.
+   */
+  const drive = (kmh: number, w: (t: number) => number, secs: number, car0 = 0) => {
+    const v = kmh / 3.6;
+    let car = car0, cam = 0, rate = 0;
+    const behind: number[] = [], rates: number[] = [];
+    for (let i = 0; i < secs * 60; i++) {
+      const turn = w(i / 60);
+      car = wrapAngle(car + turn / 60);
+      [cam, rate] = followYaw(cam, rate, car, turn, 1 / 60, slowShare(v, p), p, v);
+      behind.push(wrapAngle(car - cam));
       rates.push(rate);
     }
+    return { behind, rates };
+  };
+  const settled = (kmh: number, radius: number) => drive(kmh, () => kmh / 3.6 / radius, 15).behind.at(-1)!;
+
+  it('as ever at speed', () => {
+    expect(slowShare(80 / 3.6, p)).toBe(0);
+    expect(slowShare(0, p)).toBe(1);
+    const k = 1 - Math.exp(-1 / 60 / p.yawTau);
+    expect(followYaw(0, 0, 0.3, 0, 1 / 60, 0, p)[0]).toBeCloseTo(approachAngle(0, 0.3, k));
+  });
+
+  it('starting back: round in ~0.8 s, setting off and stopping eased, in line behind in ~1.4 s (was ~4)', () => {
+    const { behind, rates } = drive(5, () => 0, 2, Math.PI - 0.01);
     expect(Math.abs(rates[5])).toBeLessThan(2.5); // setting off: ~115 deg/s at 0.1 s (was ~440 at once)
-    for (let i = 1; i < 90; i++) {
+    for (let i = 1; i < behind.length; i++) {
       expect(Math.abs(rates[i] - rates[i - 1])).toBeLessThanOrEqual(p.yawAccel / 60 + 1e-9); // no jolt
-      expect(gaps[i]).toBeLessThan(gaps[i - 1]); // never back
+      expect(Math.abs(behind[i])).toBeLessThanOrEqual(Math.abs(behind[i - 1]) + 1e-12); // never back
     }
-    expect(gaps[41]).toBeLessThan(0.7); // ~0.7 s: within ~40 deg
+    expect(Math.abs(behind[47])).toBeLessThan(0.7); // ~0.8 s: within ~40 deg
+    expect(Math.abs(behind[89])).toBeLessThan(0.06); // ~1.5 s: within ~3 deg
   });
 
-  it('crawling, trailed as far as a quicker turn (by the way gone, not the time)', () => {
-    const p = DEFAULT_CAMERA;
-    const trailAt = (kmh: number, radius: number) => {
-      const v = kmh / 3.6, w = v / radius;
-      let car = 0, cam = 0, rate = 0;
-      for (let i = 0; i < 900; i++) {
-        car = wrapAngle(car + w / 60);
-        [cam, rate] = followYaw(cam, rate, car, 1 / 60, 1, p, v);
-      }
-      return wrapAngle(car - cam);
-    };
-    expect(trailAt(5, 4.2)).toBeGreaterThan(0.3); // full lock: ~21 deg (by the time alone ~10)
-    expect(trailAt(10, 10)).toBeGreaterThan(0.3); // a 10 m turn: ~20 deg (~11)
+  it('trails a turn far enough to see the car\'s side, crawling as far (by the way gone), never far round', () => {
+    expect(settled(20, 10)).toBeGreaterThan(0.3); // a 10 m turn at 20 km/h: ~20 deg (was ~6)
+    expect(settled(10, 10)).toBeGreaterThan(0.3); // at 10 km/h as far (by the time alone ~11)
+    expect(settled(5, 4.2)).toBeGreaterThan(0.3); // full lock at 5 km/h (~10)
+    expect(settled(20, 4.2)).toBeLessThanOrEqual(p.yawLagMost); // full lock at 20 km/h: within 35 deg
   });
 
-  it('slow, trails a tight turn far enough to see the car\'s side, never far round it', () => {
-    expect(trail(20, 0.56)).toBeGreaterThan(0.3); // a 10 m turn at 20 km/h: ~20 deg (was ~6)
-    expect(trail(20, 1.5)).toBeLessThan(0.9); // turning on the spot nearly: within ~50 deg
+  it('straightening out, in line behind in ~1.5 s', () => {
+    const { behind } = drive(15, (t) => (t < 4 ? 15 / 3.6 / 10 : 0), 5.5);
+    expect(behind[239]).toBeGreaterThan(0.3);
+    expect(Math.abs(behind.at(-1)!)).toBeLessThan(0.06);
   });
 });
 
