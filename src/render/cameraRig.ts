@@ -11,8 +11,8 @@ export interface CameraParams {
   /**
    * Slow (full up to `slowFull` km/h, reversing too; none from `slowUntil` on), one way of turning toward where it
    * looks, whatever the gap - a tight turn's, or the half turn round as the car starts back: as quick as the gap over
-   * `yawTauSlow` s - or, slower than `yawDistSlow` / 0.55 m/s (~13 km/h), the time the car takes to go `yawDistSlow` m
-   * (from 1.5 m/s: stopped, it comes round all the same): a crawling turn trailed as far as a quicker one -, at most
+   * `yawTauSlow` s - or, slower than yawDistSlow / yawTauSlow (~30 km/h), the time the car takes to go `yawDistSlow` m
+   * (held at 3 m/s's: stopped, it comes round all the same): a crawling turn trailed as far as a quicker one -, at most
    * `yawRateSlow` rad/s, and `yawCatch` rad/s quicker for each rad past `yawLagFree`; its turn
    * gathering and easing off by at most `yawAccel` rad/s each second (and eased off in time to stop at the gap).
    * The car's side seen in a tight turn, the view not swung round with its nose; round to look back in ~0.8 s.
@@ -50,7 +50,7 @@ export const DEFAULT_CAMERA: CameraParams = {
   // (a 10 m turn at 20 km/h: the camera ~20 deg behind the nose, was ~6; turning ~30 deg/s at most, was the car's 32.
   // Round to look back: ~0.8 s, setting off and stopping eased - ~0.5 at once as at speed too quick, ~1.5 too slow.)
   yawTauSlow: 0.55,
-  yawDistSlow: 2, // (full lock at 5 km/h: ~21 deg behind, was ~10 - the camera stuck behind under ~20 km/h)
+  yawDistSlow: 4.6, // (to 30 km/h: a 10 m turn ~20 deg behind from 10 km/h, was ~11; full lock at 5 km/h ~21, was ~10)
   yawRateSlow: 0.5,
   yawLagFree: THREE.MathUtils.degToRad(20),
   yawCatch: 4,
@@ -129,7 +129,7 @@ export function followYaw(
   let turn = fast;
   if (slow > 0) {
     const gap = Math.abs(lag);
-    const tau = Math.max(p.yawTauSlow, p.yawDistSlow / Math.max(1.5, speed));
+    const tau = Math.max(p.yawTauSlow, p.yawDistSlow / Math.max(3, speed));
     const most = Math.min(gap / tau, p.yawRateSlow) + Math.max(0, gap - p.yawLagFree) * p.yawCatch;
     const want = Math.sign(lag) * Math.min(most, Math.sqrt(2 * p.yawAccel * gap)); // (eased off to stop at the gap)
     const step = p.yawAccel * dt;
