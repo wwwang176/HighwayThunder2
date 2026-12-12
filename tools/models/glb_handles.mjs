@@ -18,8 +18,15 @@
 // some other part reads changed. A strip triangle facing into the car, wholly over outward ones, is dropped (see
 // below). And the shut line between the doors, a thin strip over the skin (SHUT). The rear doors' window sills
 // (SILL: the triangles wholly in it - thin faces under the glass whose UVs were slivers across the paint and the black,
-// a broken line of paint along the window's foot) on vertices of their own reading TRIM_UV the same way. What it changed
-// is kept in `extras.handles` (run again: undone, done again).
+// a broken line of paint along the window's foot) on vertices of their own reading TRIM_UV the same way. The rear
+// flares' leading edges (FLARE: the faces stepping out of the door ahead of the rear wheels, facing forward - their UVs
+// at the texture's very edge, a dark streak down the flare) read PAINT_UV the same way. And the rear door windows'
+// front lower corners (PANE: a square of the window, behind the B pillar, whose texture was too streaky to be taken for
+// glass - paint, grey streaks in the window) moved to the glass: in the paint made empty, in the glass on vertices of
+// their own (the window's normal and UV beside them). The rear side windows' foot (FOOT: the black sill and C pillar
+// base blurred into the paint, a stepped grey edge) cut along where the black ends, the black and a band of paint
+// beside it each reading their square - a sharp edge in every livery. What it changed is kept in `extras.handles` (run again: undone,
+// done again).
 import fs from 'fs';
 
 const SKIN = 0.796;
@@ -27,6 +34,19 @@ const SKIN = 0.796;
 const PAINT_UV = [0.64502, 0.5415];
 const STRIP = { x0: 0.785, x1: 0.81, y0: 0.13, y1: 0.215, z0: -0.75, z1: 1.1 };
 const SILL = { x0: 0.705, x1: 0.73, y0: 0.305, y1: 0.325, z0: 0.33, z1: 0.77 };
+/** The rear flares' leading edges: the triangles wholly in the box reading the texture's left edge (u under `u`), or
+ *  facing ahead (their normal's z under `ahead`: the flare's slanted front face too, a dark streak in its texture). */
+const FLARE = { x0: 0.74, x1: 0.92, y0: -0.4, y1: 0.1, z0: 0.5, z1: 0.9, u: 0.03, ahead: -0.4 };
+/** The rear door windows' front lower corners: the triangles wholly in the box, their middles behind `zMid` (the B
+ *  pillar's own rear face, just ahead, kept). */
+const PANE = { x0: 0.66, x1: 0.75, y0: 0.3, y1: 0.47, z0: 0.2, z1: 0.36, zMid: 0.24 };
+/** The rear side windows' foot: the texture's black sill and C pillar base blurred into the paint across 2-3 texels, a
+ *  stepped grey edge (its triangles run on into the paint, no edge of theirs where the black ends). The triangles there
+ *  (every vertex at |x| `x0`..`x1`) cut along boxes (z, y: z rearward, y up) on vertices of their own: the black
+ *  (from the B pillar's foot to the C pillar's rear edge `pillar`, from the sill's foot `sill` up to the deck's edge
+ *  `deck`) reading TRIM_UV; a band `band` wide under it (short of the rear door's shut line, `shut`) and behind the
+ *  pillar reading PAINT_UV; the rest of them their own UVs, carried. */
+const FOOT = { x0: 0.6, x1: 0.82, front: 0.84, pillar: 1.146, sill: 0.294, deck: 0.3456, band: 0.012, shut: 1.115 };
 /** A texel the window mouldings' black (25, 25, 27) in every livery, 30 px round. */
 const TRIM_UV = [(540 + 0.5) / 1024, (334 + 0.5) / 1024];
 const HANDLES = [
@@ -65,9 +85,12 @@ const read = (i) => {
 
 const body = json.meshes[json.nodes.find((n) => n.name === 'body').mesh];
 const prim = body.primitives.find((p) => json.materials[p.material].name === 'paint');
+const glassPrim = body.primitives.find((p) => json.materials[p.material].name === 'glass');
 const attrs = ['POSITION', 'NORMAL', 'TEXCOORD_0'];
-for (const k of [...attrs.map((a) => prim.attributes[a]), prim.indices]) {
-  if (accs.filter((a) => a.bufferView === accs[k].bufferView).length !== 1) throw new Error('a shared buffer view: not handled');
+for (const p of [prim, glassPrim]) {
+  for (const k of [...attrs.map((a) => p.attributes[a]), p.indices]) {
+    if (accs.filter((a) => a.bufferView === accs[k].bufferView).length !== 1) throw new Error('a shared buffer view: not handled');
+  }
 }
 let pos = read(prim.attributes.POSITION), nor = read(prim.attributes.NORMAL), uv = read(prim.attributes.TEXCOORD_0), idx = read(prim.indices);
 // (run again: what it did before undone first - the strip's triangles back on their own vertices, the added ones gone)
@@ -78,6 +101,14 @@ if (had) {
   idx = idx.slice(0, had.indices[0]);
 }
 const base = pos.length / 3;
+let gPos = read(glassPrim.attributes.POSITION), gNor = read(glassPrim.attributes.NORMAL), gUv = read(glassPrim.attributes.TEXCOORD_0);
+let gIdx = read(glassPrim.indices);
+const gHad = glassPrim.extras?.handles;
+if (gHad) {
+  gPos = gPos.slice(0, gHad.vertices[0] * 3); gNor = gNor.slice(0, gHad.vertices[0] * 3); gUv = gUv.slice(0, gHad.vertices[0] * 2);
+  gIdx = gIdx.slice(0, gHad.indices[0]);
+}
+const gBase = gPos.length / 3, gIdxBase = gIdx.length;
 
 // The strip: each triangle wholly on the skin in STRIP, on three vertices of its own reading PAINT_UV.
 const inBox = (k, b) => {
@@ -138,6 +169,115 @@ for (let t = 0; t < idx.length; t += 3) {
   }
   sills++;
 }
+const done = new Set(strip.map(([t]) => t));
+const normalOf = (t) => {
+  const [a, b, c] = [0, 1, 2].map((i) => P(idx[t + i]));
+  const e = [0, 1, 2].map((k) => b[k] - a[k]), f = [0, 1, 2].map((k) => c[k] - a[k]);
+  const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...n) || 1;
+  return n.map((v) => v / l);
+};
+// The rear flares' leading edges, the same way, reading PAINT_UV.
+let flares = 0;
+for (let t = 0; t < idx.length; t += 3) {
+  if (done.has(t) || ![0, 1, 2].every((c) => inBox(idx[t + c], FLARE))) continue;
+  if (![0, 1, 2].every((c) => uv[idx[t + c] * 2] < FLARE.u) && normalOf(t)[2] >= FLARE.ahead) continue;
+  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  for (let c = 0; c < 3; c++) {
+    const k = idx[t + c];
+    pos.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+    nor.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]);
+    uv.push(...PAINT_UV);
+    idx[t + c] = pos.length / 3 - 1;
+  }
+  done.add(t);
+  flares++;
+}
+// The rear door windows' front lower corners into the glass: each vertex the normal and UV of the glass's nearest on
+// its side (the window beside it).
+const nearestGlass = (p) => {
+  let best = -1, d = Infinity;
+  for (let k = 0; k < gBase; k++) {
+    if (Math.sign(gPos[k * 3]) !== Math.sign(p[0])) continue;
+    const e = Math.hypot(gPos[k * 3] - p[0], gPos[k * 3 + 1] - p[1], gPos[k * 3 + 2] - p[2]);
+    if (e < d) { d = e; best = k; }
+  }
+  return best;
+};
+let panes = 0;
+for (let t = 0; t < idx.length; t += 3) {
+  if (done.has(t) || ![0, 1, 2].every((c) => inBox(idx[t + c], PANE))) continue;
+  const v = [0, 1, 2].map((i) => P(idx[t + i]));
+  if ((v[0][2] + v[1][2] + v[2][2]) / 3 < PANE.zMid) continue;
+  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  for (const p of v) {
+    const g = nearestGlass(p);
+    gPos.push(...p);
+    gNor.push(gNor[g * 3], gNor[g * 3 + 1], gNor[g * 3 + 2]);
+    gUv.push(gUv[g * 2], gUv[g * 2 + 1]);
+  }
+  const k = gPos.length / 3 - 3;
+  gIdx.push(k, k + 1, k + 2);
+  idx[t + 1] = idx[t + 2] = idx[t];
+  done.add(t);
+  panes++;
+}
+// The rear side windows' foot cut along FOOT's boxes: each triangle reaching into one made empty, its pieces (each
+// box's part, and what's outside them all) triangles of their own - added after the rest (`cut`, below).
+const f32 = Math.fround;
+const footBoxes = [
+  { z: [f32(FOOT.front), f32(FOOT.pillar)], y: [f32(FOOT.sill), f32(FOOT.deck)], uv: TRIM_UV },
+  { z: [f32(FOOT.front), f32(FOOT.shut)], y: [f32(FOOT.sill - FOOT.band), f32(FOOT.sill)], uv: PAINT_UV },
+  { z: [f32(FOOT.pillar), f32(FOOT.pillar + FOOT.band)], y: [f32(FOOT.sill - FOOT.band), f32(FOOT.deck)], uv: PAINT_UV },
+];
+const vert = (k) => ({ p: P(k), n: [nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]], uv: [uv[k * 2], uv[k * 2 + 1]] });
+const lerpV = (a, b, s) => ({ p: a.p.map((v, i) => v + (b.p[i] - v) * s), n: a.n.map((v, i) => v + (b.n[i] - v) * s), uv: a.uv.map((v, i) => v + (b.uv[i] - v) * s) });
+/** The part of a convex polygon on one side of a plane across axis k (1: y, 2: z) at `at`: `above` p[k] >= at, else <=. */
+const half = (poly, k, at, above) => {
+  const keep = (v) => (above ? v.p[k] >= at : v.p[k] <= at);
+  const out = [];
+  poly.forEach((v, i) => {
+    const q = poly[(i + poly.length - 1) % poly.length];
+    if (keep(v) !== keep(q)) out.push(lerpV(q, v, (at - q.p[k]) / (v.p[k] - q.p[k])));
+    if (keep(v)) out.push(v);
+  });
+  return out;
+};
+const polyArea = (poly) => {
+  let s = [0, 0, 0];
+  for (let i = 1; i + 1 < poly.length; i++) {
+    const a = poly[0].p, b = poly[i].p, c = poly[i + 1].p;
+    const e = [0, 1, 2].map((k) => b[k] - a[k]), f = [0, 1, 2].map((k) => c[k] - a[k]);
+    s = [s[0] + e[1] * f[2] - e[2] * f[1], s[1] + e[2] * f[0] - e[0] * f[2], s[2] + e[0] * f[1] - e[1] * f[0]];
+  }
+  return Math.hypot(...s) / 2;
+};
+const cut = [];
+let footCut = 0;
+for (let t = 0; t < idx.length; t += 3) {
+  if (done.has(t) || (idx[t + 1] === idx[t] && idx[t + 2] === idx[t])) continue;
+  const v = [0, 1, 2].map((i) => vert(idx[t + i]));
+  if (!v.every((q) => Math.abs(q.p[0]) >= FOOT.x0 && Math.abs(q.p[0]) <= FOOT.x1)) continue;
+  let rest = [v];
+  const pieces = [];
+  for (const b of footBoxes) {
+    const next = [];
+    for (const r of rest) {
+      const zIn = half(half(r, 2, b.z[0], true), 2, b.z[1], false);
+      const inside = half(half(zIn, 1, b.y[0], true), 1, b.y[1], false);
+      if (inside.length < 3 || polyArea(inside) < 1e-10) { next.push(r); continue; }
+      pieces.push({ poly: inside, uv: b.uv });
+      next.push(half(r, 2, b.z[0], false), half(r, 2, b.z[1], true), half(zIn, 1, b.y[0], false), half(zIn, 1, b.y[1], true));
+    }
+    rest = next.filter((r) => r.length >= 3 && polyArea(r) >= 1e-10);
+  }
+  if (!pieces.length) continue;
+  for (const r of rest) pieces.push({ poly: r, uv: null });
+  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  idx[t + 1] = idx[t + 2] = idx[t];
+  done.add(t);
+  cut.push(...pieces);
+  footCut++;
+}
 
 // The bars' faces (flat shaded: four vertices a face), both sides.
 const quad = (a, b, c, d, n, t) => {
@@ -150,6 +290,17 @@ const cross = (a, b, c) => {
   return [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
 };
 const idxBase = idx.length;
+let cutTris = 0;
+for (const { poly, uv: at } of cut) {
+  const k = pos.length / 3;
+  for (const q of poly) {
+    const l = Math.hypot(...q.n) || 1;
+    pos.push(...q.p);
+    nor.push(...q.n.map((c) => c / l));
+    uv.push(...(at || q.uv));
+  }
+  for (let i = 1; i + 1 < poly.length; i++) { idx.push(k, k + i, k + i + 1); cutTris++; }
+}
 
 // The shut line: the door skin under each point (the outermost triangle facing out there, seen from the side), its
 // place and normal there.
@@ -226,6 +377,7 @@ for (const side of [-1, 1]) {
   }
 }
 prim.extras = { ...(prim.extras || {}), handles: { vertices: [base, pos.length / 3 - base], indices: [idxBase, idx.length - idxBase], strip } };
+glassPrim.extras = { ...(glassPrim.extras || {}), handles: { vertices: [gBase, gPos.length / 3 - gBase], indices: [gIdxBase, gIdx.length - gIdxBase] } };
 
 // The binary chunk again, view by view: the paint primitive's four with their new contents, the rest as they were.
 const fresh = new Map();
@@ -234,15 +386,17 @@ const put = (accessor, data) => {
   a.count = data.length / ({ SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type]);
   fresh.set(a.bufferView, data);
 };
-put(prim.attributes.POSITION, new Float32Array(pos));
-put(prim.attributes.NORMAL, new Float32Array(nor));
-put(prim.attributes.TEXCOORD_0, new Float32Array(uv));
-const ia = accs[prim.indices];
-if (ia.componentType === 5121 || (ia.componentType === 5123 && pos.length / 3 > 65535)) ia.componentType = 5125;
-put(prim.indices, ia.componentType === 5125 ? new Uint32Array(idx) : new Uint16Array(idx));
-const pa = accs[prim.attributes.POSITION];
-pa.min = [0, 1, 2].map((k) => Math.min(...pos.filter((_, i) => i % 3 === k)));
-pa.max = [0, 1, 2].map((k) => Math.max(...pos.filter((_, i) => i % 3 === k)));
+for (const [p, ps, ns, us, is] of [[prim, pos, nor, uv, idx], [glassPrim, gPos, gNor, gUv, gIdx]]) {
+  put(p.attributes.POSITION, new Float32Array(ps));
+  put(p.attributes.NORMAL, new Float32Array(ns));
+  put(p.attributes.TEXCOORD_0, new Float32Array(us));
+  const ia = accs[p.indices];
+  if (ia.componentType === 5121 || (ia.componentType === 5123 && ps.length / 3 > 65535)) ia.componentType = 5125;
+  put(p.indices, ia.componentType === 5125 ? new Uint32Array(is) : new Uint16Array(is));
+  const pa = accs[p.attributes.POSITION];
+  pa.min = [0, 1, 2].map((k) => Math.min(...ps.filter((_, i) => i % 3 === k)));
+  pa.max = [0, 1, 2].map((k) => Math.max(...ps.filter((_, i) => i % 3 === k)));
+}
 const parts = [];
 let at = 0;
 views.forEach((v, i) => {
@@ -265,4 +419,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length - sills - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${sills} window sill triangles on the trim's black; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
+console.log(`${strip.length - sills - flares - panes - footCut - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${sills} window sill triangles on the trim's black; ${flares} flare edge triangles on plain paint; ${panes} window corner triangles into the glass; ${footCut} triangles at the rear side windows' foot cut into ${cutTris}; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
