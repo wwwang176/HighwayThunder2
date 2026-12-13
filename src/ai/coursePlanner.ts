@@ -222,6 +222,9 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
   // (the same for its value as for its moves: once a node)
   const gripOf = (n: Node) => n.grip ?? (n.grip = K.latGrip * maxAccel(n.v, latTable) * surface(n.d));
   const hardHi = RAIL_D - hw, hardLo = MEDIAN_NEAR_X + hw;
+  // (the least it brakes at any speed from standing up - its table's least, a hair under for rounding in between; one
+  // starting above 0 km/h: 0, no bound - for tooClose)
+  const brakeLo = !ego.brake ? P.hardBrake : ego.brake[0][0] <= 0 ? Math.min(...ego.brake.map(([, a]) => a)) * (1 - 1e-9) : 0;
   // How far (rad) a node still has to turn to run along the road, the way round there is room for at its tightest
   // turn: the short way (toward the edge it is heading for), or else the long way (away from it, through backward);
   // Infinity: neither - a dead end, kept only if nothing else is. Turning a long way round costs (TURN_COST) in the
@@ -258,6 +261,8 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
   // (made again for every node: kept)
   const accels = [0, 0, 0, 0, 0];
   const local: TrafficBox[] = [], inWay: TrafficBox[] = [];
+  // (a move's sub-steps: its centre, its nose's cosine and sine)
+  const subS = new Float64Array(K.sub + 1), subD = new Float64Array(K.sub + 1), subC = new Float64Array(K.sub + 1), subSn = new Float64Array(K.sub + 1);
   for (let k = 0; k < stepAt.length; tA += stepAt[k], k++) {
     const dt = stepAt[k], h = dt / K.sub;
     const decay = Math.exp(-K.slipDecay * h);
@@ -315,9 +320,9 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
           let s = n.s, d = n.d, v = n.v;
           let beta = bk + (n.beta - (n.bk ?? 0)); // (the slide it had, and the steering's share now)
           let psi = wrap(n.psi + n.beta - beta); // (its nose where it was)
-          let hit = false;
-          const pen = stuck.length ? n.pen!.slice() : NO_PEN;
-          for (let j = 1; j <= K.sub && !hit; j++) {
+          // Moved along first (the sub-steps' bodies kept), checked against the boxes only if it could be kept: most
+          // moves end in a state one already there scores as well as (never better, if it hits nothing).
+          for (let j = 1; j <= K.sub; j++) {
             const v1 = Math.max(0, Math.min(ego.speedCap, v + a * h));
             const vm = (v + v1) / 2;
             const dpsi = kc * vm * h;
@@ -331,30 +336,42 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
               psi = wrap(psi + beta - bk); // (standing: it goes where its nose and its wheels point)
               beta = bk;
             }
-            const ac = Math.cos(psi + beta), as = Math.sin(psi + beta); // (its nose's, for every box)
-            if ((d > hardHi && d > n.d) || (d < hardLo && d < n.d) || (!out(n.d) && out(d))) hit = true; // (`edge`, `out`)
-            else hit = touches(s, d, ac, as, hl + along, hw + side, local, tA + j * h);
-            // (what it is in at the start: no further into it than it was - out of it, once out never in again)
-            for (let i = 0; i < stuck.length && !hit; i++) {
-              const into = depthIntoCS(s, d, ac, as, hl + along, hw + side, stuck[i], tA + j * h);
-              if (into > n.pen![i] + 1e-3) hit = true;
-              else pen[i] = Math.max(0, into);
-            }
+            subS[j] = s;
+            subD[j] = d;
+            subC[j] = Math.cos(psi + beta); // (its nose's, for every box)
+            subSn[j] = Math.sin(psi + beta);
           }
-          if (hit) continue;
           let score = n.score + (s - n.s);
           // (the shoulder free to a police car - ego.shoulder: the user's call, it kept off it at OFF_ROAD's cost)
           if (Math.abs(d) > ROAD_HALF_WIDTH) score -= ((ego.shoulder ? 0 : OFF_ROAD) + (out(d) ? OUT_COST * (Math.abs(d) - edge) : 0)) * w;
           else if (Math.abs(d - laneCenter(laneAt(d))) > ON_CENTRE) score -= P.lineCost * w;
           if (wasD !== null && Math.abs(d - wasD) < LANE_WIDTH / 4) score += P.keepCourseBonus * w;
-          if (P.passCost > 0) score -= passShort(local, s, d, psi + beta, hl, hw, tA + dt) * w;
-          if (hostile.length) score -= inReach(hostile, s, d, psi + beta, hl, hw, tA + dt) * w;
-          if (ego.preferD !== undefined) score -= (ego.preferCost ?? PREFER_COST) * Math.abs(d - ego.preferD) * w;
+          const preferred = ego.preferD !== undefined ? (ego.preferCost ?? PREFER_COST) * Math.abs(d - ego.preferD) * w : 0;
           const key = (Math.round(d / K.dCell) * 1000 + Math.round(v / K.vCell)) * 1000 + Math.round(wrap(psi) / K.psiCell) + 500;
           const old = next.get(key);
-          if (old && old.score >= score) continue; // (the same state: the same speed and turn left)
+          // (the same state: the same speed and turn left - passShort and inReach only take off, so the most it can
+          // score is without them)
+          if (old && old.score >= score - preferred) continue;
+          let hit = false;
+          const pen = stuck.length ? n.pen!.slice() : NO_PEN;
+          for (let j = 1; j <= K.sub && !hit; j++) {
+            const sj = subS[j], dj = subD[j], ac = subC[j], as = subSn[j];
+            if ((dj > hardHi && dj > n.d) || (dj < hardLo && dj < n.d) || (!out(n.d) && out(dj))) hit = true; // (`edge`, `out`)
+            else hit = touches(sj, dj, ac, as, hl + along, hw + side, local, tA + j * h);
+            // (what it is in at the start: no further into it than it was - out of it, once out never in again)
+            for (let i = 0; i < stuck.length && !hit; i++) {
+              const into = depthIntoCS(sj, dj, ac, as, hl + along, hw + side, stuck[i], tA + j * h);
+              if (into > n.pen![i] + 1e-3) hit = true;
+              else pen[i] = Math.max(0, into);
+            }
+          }
+          if (hit) continue;
+          if (P.passCost > 0) score -= passShort(local, s, d, psi + beta, hl, hw, tA + dt) * w;
+          if (hostile.length) score -= inReach(hostile, s, d, psi + beta, hl, hw, tA + dt) * w;
+          if (ego.preferD !== undefined) score -= preferred;
+          if (old && old.score >= score) continue;
           // (only then whether it can brake in time: one the beam would drop anyway needs no asking)
-          if (!relaxed && tooClose(s, d, v, psi + beta, psi, hl, hw, side, inWay, tA + dt, margin, ego)) continue;
+          if (!relaxed && tooClose(s, d, v, psi + beta, psi, hl, hw, side, inWay, tA + dt, margin, ego, brakeLo)) continue;
           next.set(key, { s, d, v, psi, beta, bk, k: kappa, score, t: tA + dt, val: 0, parent: n, pen });
         }
       }
@@ -482,9 +499,10 @@ function touches(s: number, d: number, ac: number, as: number, hl: number, hw: n
 
 /**
  * Whether a box ahead in its way is closer than it can brake down to its speed in (plus a headway) - unless it is
- * already steering out of its way and clears it sideways in time (PLANNER.steerClear).
+ * already steering out of its way and clears it sideways in time (PLANNER.steerClear). `brakeLo`: no more than it
+ * brakes at any speed (m/s²; 0: not known).
  */
-function tooClose(s: number, d: number, v: number, heading: number, psi: number, hl: number, hw: number, side: number, boxes: TrafficBox[], t: number, margin: number, ego: PlanEgo): boolean {
+function tooClose(s: number, d: number, v: number, heading: number, psi: number, hl: number, hw: number, side: number, boxes: TrafficBox[], t: number, margin: number, ego: PlanEgo, brakeLo: number): boolean {
   const c = Math.abs(Math.cos(heading)), si = Math.abs(Math.sin(heading));
   const halfW = hw * c + hl * si;
   const reachS = hl * c + (hw + side) * si; // (the box round the body reachAlong goes by)
@@ -498,11 +516,15 @@ function tooClose(s: number, d: number, v: number, heading: number, psi: number,
     if (whollyBehind(s, reachS, b, t)) continue;
     const closing = vS - b.v;
     if (closing <= 0) continue;
-    let keep = (closing * closing) / (2 * maxBrake(v - closing / 2, ego.brake)) + PLANNER.headway * v * margin;
+    const rear = b.s + b.v * t - b.length / 2;
+    const room = rear - (s + reachS);
+    // (farther off than it could ever need, braking its least at any speed: no braking table looked up - most are)
+    const vm = v - closing / 2;
+    if (vm >= 0 && room >= (closing * closing) / (2 * brakeLo) + PLANNER.headway * v * margin) continue;
+    let keep = (closing * closing) / (2 * maxBrake(vm, ego.brake)) + PLANNER.headway * v * margin;
     const away = bd < d ? vD > 0.5 : bd > d ? vD < -0.5 : PLANNER.steerClear && Math.abs(vD) > 0.5;
     if (away) keep = Math.min(keep, closing * (overlap / Math.abs(vD)));
-    const rear = b.s + b.v * t - b.length / 2;
-    if (rear - (s + reachS) >= keep) continue;
+    if (room >= keep) continue;
     // How far down the road its body gets before it touches the other's (the corner that gets there first - a turned
     // car's box reaches back further than its body).
     const gap = reachAlong(s, d, heading, hl, hw + side, b, t);
