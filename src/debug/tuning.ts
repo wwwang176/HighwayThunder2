@@ -82,9 +82,12 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   rf.add(REFLECTION, 'clearcoat', 0, 1, 0.05).name('車漆亮光漆層').onChange(retuneReflections);
   rf.add(REFLECTION, 'clearcoatRoughness', 0, 0.5, 0.01).name('亮光漆粗糙度（0 = 鏡面）').onChange(retuneReflections);
   rf.add(REFLECTION, 'size', [64, 128, 256, 512]).name('反射貼圖解析度 px').onChange(retuneReflections);
-  rf.add(REFLECTION, 'near', 0.5, 5, 0.1).name('反射不畫多近的東西 m（自己的車）').onChange(retuneReflections);
+  rf.add(REFLECTION, 'near', 0.05, 3, 0.05).name('反射不畫多近的東西 m').onChange(retuneReflections);
   rf.add(REFLECTION, 'lift', -0.5, 1.5, 0.05).name('反射相機高度 m');
-  rf.add(REFLECTION, 'facesPerFrame', 1, 6, 1).name('每格拍幾面（共 6 面）');
+  rf.add(REFLECTION, 'ownEvery', 1, 12, 1).name('我的車反射每幾格更新');
+  rf.add(REFLECTION, 'nearestEvery', 1, 96, 1).name('最近的對手每幾格更新');
+  rf.add(REFLECTION, 'secondEvery', 1, 96, 1).name('第二近的對手每幾格更新');
+  rf.add(REFLECTION, 'restEvery', 1, 192, 1).name('其他對手每幾格更新');
   rf.add(REFLECTION, 'carsWithin', 0, 200, 5).name('反射裡畫多遠內的路人車 m');
   rf.add(REFLECTION, 'othersWithin', 0, 200, 5).name('多近的對手／警車有自己的反射 m');
   const n = gui.addFolder('夜晚燈光');

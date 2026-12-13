@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { FullResBloomPass } from '../render/bloomPass';
-import { CarReflections, REFLECTED_ONLY_LAYER } from '../render/carReflections';
+import { CarReflections, REFLECTED_ONLY_LAYER, REFLECTION } from '../render/carReflections';
 import { FlarePass } from '../render/flarePass';
 import { LightFlares, updateFlareScale } from '../render/lightFlares';
 import { NpcBeams } from '../render/npcBeams';
@@ -173,7 +173,7 @@ export class GarageScene {
     this.beams.add(this.car, 0, 0);
     this.beams.end();
     this.scene.add(this.car);
-    this.reflections.adopt(this.car);
+    this.reflections.adopt(this.car, true);
     this.resize();
     if (!this.running) {
       this.running = true;
@@ -245,7 +245,7 @@ export class GarageScene {
     this.camera.position.set(r * Math.sin(a), CAM.h * s.h, r * Math.cos(a));
     this.camera.lookAt(0, CAM.look, 0);
     (this.bokeh.uniforms as { focus: { value: number } }).focus.value = this.camera.position.distanceTo(new THREE.Vector3(0, CAM.look, 0));
-    if (this.car) this.reflections.update(this.renderer, this.scene, this.car.position, this.car);
+    if (this.car) this.reflections.update(this.renderer, this.scene, this.car.position, Math.round(6 / REFLECTION.ownEvery), this.car); // (as the player's car in the race)
     this.composer.render();
   }
 

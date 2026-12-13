@@ -224,12 +224,12 @@ export class Game {
   private readonly post: PostFx;
   /** The cars' reflections of what is round the player (render/carReflections). */
   readonly reflections = new CarReflections();
-  /** The rivals' and police cars' own (reflectOthers), and whose map is drawn next (reflect: the player's among them). */
+  /** The rivals' and police cars' own (reflectOthers). */
   readonly othersReflect = new Map<PlayerCar, CarReflections>();
-  private othersTurn = 0;
-  /** A racer just come near: its map drawn whole before the turns go on. */
-  private reflectFirst: Reflecting | null = null;
-  private readonly reflectEntries = new WeakMap<CarReflections, Reflecting>();
+  /** The faces owed (reflect): the player's map's; each other racer's; the others' together, to be drawn this frame. */
+  private ownOwed = 0;
+  private readonly othersOwed = new Map<CarReflections, number>();
+  private othersDue = 0;
   private flares!: LightFlares;
   readonly npcBeams = new NpcBeams();
   /** The police light bars' red and blue on the ground (all but the nearest's: its real light). */
@@ -2271,45 +2271,61 @@ export class Game {
 
   /**
    * The cars' reflections: the player's map, and the rivals' and police cars' each its own, of what is round it -
-   * theirs only within REFLECTION.othersWithin of the player (further, none: too small to see). One map drawn at a
-   * time, a few of its faces a frame (REFLECTION.facesPerFrame), in turn, the player's among them (the user's call);
-   * one just come near drawn first (its map old).
+   * theirs only within REFLECTION.othersWithin of the player (further, none: too small to see). Each drawn whole
+   * every so many frames, its faces spread over them (the user's call - by frames, a share of the game's rate): the
+   * player's most often (ownEvery), then the nearest racer's, the second nearest's, the rest's.
    */
   private reflect(): void {
     // (the others adopted first: their parts theirs, not the player's; then the traffic round the player the
     // player's: those in the scene now - the traffic's come and go)
     const near = this.reflectOthers();
+    this.reflections.adopt(this.player.mesh, true);
     this.reflections.adopt(this.scene);
-    if (near.fresh) this.reflectFirst = near.fresh;
-    if (this.reflectFirst && !near.list.includes(this.reflectFirst)) this.reflectFirst = null; // (gone off again)
-    const turns: Reflecting[] = [[this.reflections, this.player.mesh], ...near.list];
-    const [r, car] = this.reflectFirst ?? turns[this.othersTurn % turns.length];
-    if (!r.update(this.renderer, this.scene, car.position, car)) return;
-    // (its map whole: the next one's turn)
-    if (this.reflectFirst) this.reflectFirst = null;
-    else this.othersTurn++;
+    const P = REFLECTION;
+    // (each owed its share of faces a frame, drawn as whole ones come due; no more than a map's owed - none piled up)
+    const share = (every: number) => 6 / Math.max(1, every);
+    this.ownOwed = Math.min(6, this.ownOwed + share(P.ownEvery));
+    this.ownOwed -= this.reflections.update(this.renderer, this.scene, this.player.mesh.position, Math.floor(this.ownOwed), this.player.mesh);
+    // The others' faces one at a time to the one most owed, as many as their shares together come to (about one a
+    // frame: no frame drawing several racers' at once).
+    let shares = 0;
+    near.forEach(([r], i) => {
+      const s = share(i === 0 ? P.nearestEvery : i === 1 ? P.secondEvery : P.restEvery);
+      this.othersOwed.set(r, Math.min(6, (this.othersOwed.get(r) ?? 0) + s));
+      shares += s;
+    });
+    this.othersDue = near.length ? Math.min(6, this.othersDue + shares) : 0;
+    while (this.othersDue >= 1) {
+      let most: Reflecting | null = null;
+      for (const e of near) if (!most || this.othersOwed.get(e[0])! > this.othersOwed.get(most[0])!) most = e;
+      const [r, car] = most!;
+      this.othersOwed.set(r, this.othersOwed.get(r)! - 1);
+      this.othersDue -= 1;
+      r.update(this.renderer, this.scene, car.position, 1, car);
+    }
+    for (const [r] of near) r.follow(); // (each car's map turned with it since it was drawn)
   }
 
-  /** The rivals' and police cars' reflections kept (made, let go, on near the player, off further): those on, and one just come on. */
-  private reflectOthers(): { list: Reflecting[]; fresh: Reflecting | null } {
+  /** The rivals' and police cars' reflections kept (made, let go, on near the player, off further): those on, nearest first. */
+  private reflectOthers(): Reflecting[] {
     const cars = [...this.rivals.list.map((r) => r.car), ...(this.police?.list ?? []).map((p) => p.car)];
     for (const [car, r] of this.othersReflect) {
       if (cars.includes(car)) continue;
       r.dispose();
       this.othersReflect.delete(car);
+      this.othersOwed.delete(r);
     }
-    const list: Reflecting[] = [];
-    let fresh: Reflecting | null = null;
+    const near: [Reflecting, number][] = [];
     for (const car of cars) {
       let r = this.othersReflect.get(car);
       if (!r) this.othersReflect.set(car, (r = new CarReflections()));
-      r.adopt(car.mesh);
-      const on = car.mesh.position.distanceTo(this.player.mesh.position) < REFLECTION.othersWithin;
-      // (the same pair each frame for a car: reflect's reflectFirst found among them)
-      const entry = (this.reflectEntries.get(r) ?? this.reflectEntries.set(r, [r, car.mesh]).get(r))!;
-      if (r.setActive(on)) fresh ??= entry;
-      if (on) list.push(entry);
+      r.adopt(car.mesh, true);
+      const d = car.mesh.position.distanceTo(this.player.mesh.position);
+      const on = d < REFLECTION.othersWithin;
+      r.setActive(on);
+      if (on) near.push([[r, car.mesh], d]);
+      else this.othersOwed.delete(r);
     }
-    return { list, fresh };
+    return near.sort((a, b) => a[1] - b[1]).map(([e]) => e);
   }
 }
