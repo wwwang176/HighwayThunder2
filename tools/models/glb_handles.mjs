@@ -25,8 +25,11 @@
 // glass - paint, grey streaks in the window) moved to the glass: in the paint made empty, in the glass on vertices of
 // their own (the window's normal and UV beside them). The rear side windows' foot (FOOT: the black sill and C pillar
 // base blurred into the paint, a stepped grey edge) cut along where the black ends, the black and a band of paint
-// beside it each reading their square - a sharp edge in every livery. What it changed is kept in `extras.handles` (run again: undone,
-// done again).
+// beside it each reading their square - a sharp edge in every livery. And the wheel wells' faces reaching into a wheel
+// where it shows them (WELLS: in the `wheel_well` primitive, any part of a triangle outboard of the brake disc's face and
+// inside the rim's barrel - the front wells' fill, big triangles from the arch's front foot over to its rear one, cut a
+// chord across the top of the wheel, a black band over the disc between the spokes) made empty. What it changed is kept
+// in `extras.handles` (run again: undone, done again).
 import fs from 'fs';
 
 const SKIN = 0.796;
@@ -62,6 +65,8 @@ const SHUT = {
   step: 0.01, wide: 0.006, lift: 0.0008, skin: [0.74, 0.87],
 };
 const LINE_UV = [(184 + 0.5) / 1024, (824 + 0.5) / 1024];
+/** The wheels' ground (the file's: its origin 0.55 m up) and how finely each well triangle is sampled (per edge). */
+const WELLS = { ground: -0.55, samples: 12 };
 
 const args = process.argv.slice(2);
 const src = args[0];
@@ -109,6 +114,35 @@ if (gHad) {
   gIdx = gIdx.slice(0, gHad.indices[0]);
 }
 const gBase = gPos.length / 3, gIdxBase = gIdx.length;
+
+// The wheel wells (WELLS): the wheel's own parts give where they show - outboard of the disc's face (its brake part's
+// outer x), out to the tyre's, inside the rim's barrel (its rim part's radius); the wheels at the wheel's extras.
+const wellPrim = body.primitives.find((p) => json.materials[p.material].name === 'wheel_well');
+const wIdx = read(wellPrim.indices);
+for (const [t, a, b, c] of wellPrim.extras?.handles?.dropped ?? []) { wIdx[t] = a; wIdx[t + 1] = b; wIdx[t + 2] = c; }
+const wheelNode = json.nodes.find((n) => n.name === 'wheel');
+const partBox = (m) => accs[json.meshes[wheelNode.mesh].primitives.find((p) => json.materials[p.material].name === m).attributes.POSITION];
+const wh = wheelNode.extras;
+const shows = { x0: wh.x + partBox('wheel_brake').max[0], x1: wh.x + partBox('tyre').max[0], r: partBox('wheel_rim').max[1] };
+const axles = [wh.front, wh.rear].map((along) => [WELLS.ground + wh.r, -along]); // (y, z: the nose is -z)
+const wPos = read(wellPrim.attributes.POSITION);
+const dropped = [];
+for (let t = 0; t < wIdx.length; t += 3) {
+  const v = [0, 1, 2].map((c) => [0, 1, 2].map((k) => wPos[wIdx[t + c] * 3 + k]));
+  const N = WELLS.samples;
+  let into = false;
+  for (let i = 0; i <= N && !into; i++) {
+    for (let j = 0; j <= N - i && !into; j++) {
+      const q = [0, 1, 2].map((k) => v[0][k] * (1 - (i + j) / N) + v[1][k] * (i / N) + v[2][k] * (j / N));
+      const x = Math.abs(q[0]);
+      if (x < shows.x0 || x > shows.x1) continue;
+      into = axles.some(([y, z]) => Math.hypot(q[1] - y, q[2] - z) < shows.r);
+    }
+  }
+  if (!into) continue;
+  dropped.push([t, wIdx[t], wIdx[t + 1], wIdx[t + 2]]);
+  wIdx[t + 1] = wIdx[t + 2] = wIdx[t];
+}
 
 // The strip: each triangle wholly on the skin in STRIP, on three vertices of its own reading PAINT_UV.
 const inBox = (k, b) => {
@@ -378,6 +412,7 @@ for (const side of [-1, 1]) {
 }
 prim.extras = { ...(prim.extras || {}), handles: { vertices: [base, pos.length / 3 - base], indices: [idxBase, idx.length - idxBase], strip } };
 glassPrim.extras = { ...(glassPrim.extras || {}), handles: { vertices: [gBase, gPos.length / 3 - gBase], indices: [gIdxBase, gIdx.length - gIdxBase] } };
+wellPrim.extras = { ...(wellPrim.extras || {}), handles: { dropped } };
 
 // The binary chunk again, view by view: the paint primitive's four with their new contents, the rest as they were.
 const fresh = new Map();
@@ -396,6 +431,11 @@ for (const [p, ps, ns, us, is] of [[prim, pos, nor, uv, idx], [glassPrim, gPos, 
   const pa = accs[p.attributes.POSITION];
   pa.min = [0, 1, 2].map((k) => Math.min(...ps.filter((_, i) => i % 3 === k)));
   pa.max = [0, 1, 2].map((k) => Math.max(...ps.filter((_, i) => i % 3 === k)));
+}
+{
+  const ia = accs[wellPrim.indices];
+  if (accs.filter((a) => a.bufferView === ia.bufferView).length !== 1) throw new Error('a shared buffer view: not handled');
+  put(wellPrim.indices, ia.componentType === 5125 ? new Uint32Array(wIdx) : ia.componentType === 5123 ? new Uint16Array(wIdx) : new Uint8Array(wIdx));
 }
 const parts = [];
 let at = 0;
@@ -419,4 +459,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length - sills - flares - panes - footCut - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${sills} window sill triangles on the trim's black; ${flares} flare edge triangles on plain paint; ${panes} window corner triangles into the glass; ${footCut} triangles at the rear side windows' foot cut into ${cutTris}; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added -> ${out}`);
+console.log(`${strip.length - sills - flares - panes - footCut - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${sills} window sill triangles on the trim's black; ${flares} flare edge triangles on plain paint; ${panes} window corner triangles into the glass; ${footCut} triangles at the rear side windows' foot cut into ${cutTris}; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added; ${dropped.length} wheel well triangles inside the wheels dropped -> ${out}`);
