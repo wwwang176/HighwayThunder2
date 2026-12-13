@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LampPools, type PoolColumn } from '../render/lampPools';
-import { leaveOutOfReflections } from '../render/carReflections';
+import { leaveOutOfReflections, REFLECTED_WINDOWS } from '../render/carReflections';
 import { FLARE_AIM, makeFlareMaterial } from '../render/lightFlares';
 import { LANE_COUNT, LANE_WIDTH, LEFT_RAIL_X, MEDIAN_FAR_X, MEDIAN_NEAR_X, ONCOMING_X, RAIL_D, ROAD_HALF_WIDTH } from '../config';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
@@ -376,6 +376,7 @@ diffuseColor.rgb *= mix(vec3(0.62, 0.72, 0.62), vec3(1.2, 1.15, 0.9), patchy);`,
 function withWindows(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.windowStrength = WINDOWS.strength;
+    shader.uniforms.windowReflected = REFLECTED_WINDOWS;
     shader.uniforms.windowLit = WINDOWS.lit;
     shader.uniforms.wallGlow = WALL_GLOW;
     shader.vertexShader = shader.vertexShader
@@ -398,6 +399,7 @@ varying vec3 vWallN;
 varying float vWallSeed;
 varying float vWallTop;
 uniform float windowStrength;
+uniform float windowReflected;
 uniform float windowLit;
 uniform float wallGlow;
 ${CITY_FOG_GLSL}
@@ -458,7 +460,7 @@ if (abs(vWallN.y) < 0.5) {
   vec3 average = (box.y - box.x) * (box.w - box.z) * share * 0.85 * (office ? OFFICE_MEAN : HOME_MEAN)
     * mix((WARM_LO + WARM_HI) * 0.5, (COOL_LO + COOL_HI) * 0.5, coolOdds);
   float far = clamp(lod - 3.0, 0.0, 1.0);
-  windowGlow = windowStrength * mix(mix(a, b, t), average, far); // (added after the fog: its own)
+  windowGlow = windowStrength * windowReflected * mix(mix(a, b, t), average, far); // (added after the fog: its own; brighter in the cars' reflections)
   diffuseColor.rgb *= mix(1.0, 0.55, mix(p0, p1, t) * (1.0 - far)); // (the dark panes: glass, darker than the wall)
 }`,
       )
@@ -1757,7 +1759,7 @@ void main() {
     const band = new THREE.Mesh(
       new THREE.CylinderGeometry(S.radius, S.radius, S.height, 128, 1, true).translate(0, GROUND_Y + S.height / 2, 0),
       new THREE.ShaderMaterial({
-        uniforms: { map: { value: skylineTexture() }, fogColor: { value: new THREE.Color(FOG) }, strength: WINDOWS.strength },
+        uniforms: { map: { value: skylineTexture() }, fogColor: { value: new THREE.Color(FOG) }, strength: WINDOWS.strength, reflected: REFLECTED_WINDOWS },
         vertexShader: /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -1768,10 +1770,11 @@ void main() {
 uniform sampler2D map;
 uniform vec3 fogColor;
 uniform float strength;
+uniform float reflected;
 varying vec2 vUv;
 void main() {
   vec4 t = texture2D(map, vec2(vUv.x * ${S.repeat.toFixed(1)}, vUv.y));
-  gl_FragColor = vec4(fogColor + t.rgb * strength * ${S.windows.toFixed(2)}, t.a);
+  gl_FragColor = vec4(fogColor + t.rgb * strength * reflected * ${S.windows.toFixed(2)}, t.a);
 }`,
         side: THREE.BackSide,
         blending: THREE.CustomBlending,

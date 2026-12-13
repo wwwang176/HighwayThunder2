@@ -10,7 +10,7 @@ export { SHADOW_LAYER };
 export const SEEN = 1;
 export const CASTS = 2;
 
-/** A vehicle's small parts' materials (wheels, tyres, brakes, calipers): not in the cars' reflections. */
+/** A vehicle's small parts' materials (wheels, tyres, brakes, calipers): not in the cars' reflections (a pool of them merged: plainPool). */
 const SMALL_PART = /^(tyre|wheel_|caliper|npc_wheel)/;
 const AT = new THREE.Matrix4();
 const SPHERE = new THREE.Sphere();
@@ -188,6 +188,8 @@ export class BodyInstances {
     let p = this.pools.get(key);
     if (!p) {
       p = { mesh: this.make(plainGeometry(parts), plainMaterial(side), false, this.capacity), n: 0 };
+      // (a wheel's rim, spokes, hub, lugs as one: its material unnamed - left out of the reflections as its parts would be)
+      if (parts.every((q) => SMALL_PART.test((q.mesh.material as THREE.Material).name))) leaveOutOfReflections(p.mesh);
       this.pools.set(key, p);
       this.scene.add(p.mesh);
     }
