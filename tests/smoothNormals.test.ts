@@ -57,6 +57,18 @@ describe('smoothNormals', () => {
     expect(a.y).toBeGreaterThan(0.98);
   });
 
+  it('blends corners a little apart when told to weld them', () => {
+    const g = fold(20);
+    const pos = g.getAttribute('position');
+    // (the second triangle's corner at the origin moved 1.5 cm along: no longer the first's point)
+    for (let i = 3; i < 6; i++) if (Math.hypot(pos.getX(i), pos.getY(i), pos.getZ(i)) < 1e-6) pos.setZ(i, 0.015);
+    const n = (w: number, i: number) => new THREE.Vector3().fromBufferAttribute(smoothNormals(g, 50, w).getAttribute('normal'), i);
+    const at = [0, 1, 2].find((i) => Math.hypot(pos.getX(i), pos.getY(i), pos.getZ(i)) < 1e-6)!;
+    const moved = [3, 4, 5].find((i) => Math.abs(pos.getZ(i) - 0.015) < 1e-6)!;
+    expect(n(0, at).distanceTo(n(0, moved))).toBeGreaterThan(0.1); // (apart: each its own face's)
+    expect(n(0.02, at).distanceTo(n(0.02, moved))).toBeLessThan(1e-6);
+  });
+
   it('keeps a flat face flat', () => {
     for (const n of cornerNormals(smoothNormals(fold(0), 50))) expect(n.y).toBeCloseTo(1, 6);
   });

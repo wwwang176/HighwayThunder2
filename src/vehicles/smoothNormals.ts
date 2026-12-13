@@ -6,9 +6,11 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
  * blended at the corners they share; a sharper one kept a crease), each face's share by its area (three's
  * toCreasedNormals counts every face alike: a sliver beside a big face bent its corner as much, a bright or dark
  * triangle on the panel). Flat faces lit and reflecting as curved panels. A new geometry, indexed as `g` was
- * (vertices shared where all their attributes are).
+ * (vertices shared where all their attributes are). `weld`: corners this close (the file's units) blended as one -
+ * the files have points a centimetre or two apart joined by slivers (the jdm's and the sedan's roof, behind its
+ * middle: a fan of faces off a point 1.5 cm back, its own normal, standing out as a triangle tipped another way).
  */
-export function smoothNormals(g: THREE.BufferGeometry, creaseDeg: number): THREE.BufferGeometry {
+export function smoothNormals(g: THREE.BufferGeometry, creaseDeg: number, weld = 0): THREE.BufferGeometry {
   const flat = g.index ? g.toNonIndexed() : g.clone();
   const pos = flat.getAttribute('position');
   const faces = pos.count / 3;
@@ -36,23 +38,42 @@ export function smoothNormals(g: THREE.BufferGeometry, creaseDeg: number): THREE
     const l = b.length() || 1;
     unit.set([b.x / l, b.y / l, b.z / l], 3 * f);
   }
-  // The corners at each place (to 0.1 mm).
+  // The corners at each place (to 0.1 mm), or in a cell `weld` across (those within `weld` of a corner in the 27
+  // cells round its own).
+  const cell = weld > 0 ? weld : 1e-4;
   const at = new Map<string, number[]>();
-  const key = (i: number) => `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+  const cellOf = (i: number) => [Math.round(pos.getX(i) / cell), Math.round(pos.getY(i) / cell), Math.round(pos.getZ(i) / cell)];
   for (let i = 0; i < pos.count; i++) {
-    const k = key(i);
+    const k = cellOf(i).join(',');
     const list = at.get(k);
     if (list) list.push(i);
     else at.set(k, [i]);
   }
+  const nearCorners = (i: number): number[] => {
+    const [cx, cy, cz] = cellOf(i);
+    if (weld <= 0) return at.get(`${cx},${cy},${cz}`)!;
+    const out: number[] = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const j of at.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
+            const d = Math.hypot(pos.getX(j) - pos.getX(i), pos.getY(j) - pos.getY(i), pos.getZ(j) - pos.getZ(i));
+            if (d <= weld) out.push(j);
+          }
+    return out;
+  };
   const normal = new Float32Array(pos.count * 3); // (a corner of a face of no area keeps the file's - see below)
+  const counted = new Set<number>();
   for (let i = 0; i < pos.count; i++) {
     const f = Math.floor(i / 3);
     let x = 0;
     let y = 0;
     let z = 0;
-    for (const j of at.get(key(i))!) {
+    counted.clear();
+    for (const j of nearCorners(i)) {
       const h = Math.floor(j / 3);
+      if (counted.has(h)) continue; // (a sliver: two of its corners near this one - its face once)
+      counted.add(h);
       if (unit[3 * f] * unit[3 * h] + unit[3 * f + 1] * unit[3 * h + 1] + unit[3 * f + 2] * unit[3 * h + 2] < cos) continue;
       x += area[3 * h];
       y += area[3 * h + 1];

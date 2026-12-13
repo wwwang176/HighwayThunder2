@@ -179,14 +179,17 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
  * The body's paint and glass smoothed across their gentle folds (under this many degrees; smoothNormals), the glass
  * tipped out from its middle this much at its edges too (bulgeNormals): the files' flat low-poly faces - a windscreen
  * one flat face, a flat mirror once the cars reflect what is round them - lit and reflecting as curved panels. The
- * user's call (A + C), from the garage.
+ * user's call (A + C), from the garage. Corners within WELD (the file's metres) blended as one: the jdm's and the
+ * sedan's roofs had a triangle behind their middle tipped another way, its point 1.5 cm off the roof's (at 1 cm the
+ * jdm's still showed; 2, the user's pick, from 0-3 side by side).
  */
 const CREASE_DEG = 50;
 const GLASS_BULGE = 0.35;
+const WELD = 0.02;
 
-/** A body part (paint or glass) given curved panels' normals (CREASE_DEG, GLASS_BULGE). */
+/** A body part (paint or glass) given curved panels' normals (CREASE_DEG, WELD, GLASS_BULGE). */
 function curved(mesh: THREE.Mesh, glass: boolean): void {
-  const g = smoothNormals(mesh.geometry, CREASE_DEG);
+  const g = smoothNormals(mesh.geometry, CREASE_DEG, WELD);
   if (glass) bulgeNormals(g, GLASS_BULGE);
   mesh.geometry.dispose();
   mesh.geometry = g;
