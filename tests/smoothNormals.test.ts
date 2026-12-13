@@ -1,0 +1,51 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { smoothNormals } from '../src/vehicles/smoothNormals';
+
+/** Two triangles sharing the edge x = 0 (z 0..1), the second folded `deg` degrees down about it. */
+function fold(deg: number): THREE.BufferGeometry {
+  const r = (deg * Math.PI) / 180;
+  const g = new THREE.BufferGeometry();
+  // prettier-ignore
+  g.setAttribute('position', new THREE.Float32BufferAttribute([
+    -1, 0, 0, 0, 0, 1, 0, 0, 0,
+    0, 0, 0, 0, 0, 1, Math.cos(r), -Math.sin(r), 0,
+  ], 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The normal at the corner (0, 0, 0) of each triangle. */
+function cornerNormals(g: THREE.BufferGeometry): THREE.Vector3[] {
+  const pos = g.getAttribute('position');
+  const n = g.getAttribute('normal');
+  const out: THREE.Vector3[] = [];
+  for (let i = 0; i < pos.count; i++) if (Math.hypot(pos.getX(i), pos.getY(i), pos.getZ(i)) < 1e-6) out.push(new THREE.Vector3().fromBufferAttribute(n, i));
+  return out;
+}
+
+describe('smoothNormals', () => {
+  it('blends the normals across a gentle fold', () => {
+    const [a, b] = cornerNormals(smoothNormals(fold(20), 50));
+    expect(a.distanceTo(b)).toBeLessThan(1e-6);
+    expect(a.y).toBeGreaterThan(0.98); // (halfway: 10 degrees off up)
+  });
+
+  it('keeps a sharp fold a crease', () => {
+    const ns = cornerNormals(smoothNormals(fold(90), 50));
+    expect(ns.length).toBe(2);
+    expect(ns[0].angleTo(ns[1])).toBeGreaterThan(1.5);
+  });
+
+  it('gives a face of no area its own normal, not nothing', () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 2, 0, 0], 3)); // (three in a row)
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    const n = smoothNormals(g, 50).getAttribute('normal');
+    for (let i = 0; i < n.count; i++) expect(n.getZ(i)).toBe(1);
+  });
+
+  it('keeps a flat face flat', () => {
+    for (const n of cornerNormals(smoothNormals(fold(0), 50))) expect(n.y).toBeCloseTo(1, 6);
+  });
+});

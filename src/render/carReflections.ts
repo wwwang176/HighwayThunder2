@@ -38,7 +38,8 @@ export interface ReflectionParams {
   /**
    * What is above the horizon in the map stretched up, times (1 as it is): the parts facing up (roof, deck, wing)
    * reflecting the buildings, not the black sky over them - below the horizon as it is (the road under the car, not
-   * the sky: not floating). The user's call (3, from the chase view).
+   * the sky: not floating). The user's call (3, from the chase view; the garage's too - its city a thin band, the car
+   * dark in it).
    */
   stretch: number;
   /**
@@ -107,6 +108,23 @@ export const REFLECTED_WINDOWS: THREE.IUniform<number> = { value: 1 };
  *  the lamps' light a second time, on top of the scene's own lights that already light it). */
 const SPECULAR_ONLY = THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '');
 if (SPECULAR_ONLY === THREE.ShaderChunk.lights_fragment_maps) throw new Error('carReflections: three\'s IBL chunk changed');
+/**
+ * The clear coat glossy with the map only, not with the lamps too: three's clear coat gives each light a highlight of
+ * its own - at the coat's roughness (all but a mirror) a pinpoint far over 1, the bloom spreading it into a haze (the
+ * garage's car's nose aglow as the reflections came on). The lamps are in the map anyway; the paint under it keeps
+ * its own sheen of them.
+ */
+const COAT_LAMPS = 'clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat( directLight.direction, geometryViewDir, geometryClearcoatNormal, material );';
+const COAT_MAP_ONLY = THREE.ShaderChunk.lights_physical_pars_fragment.replace(COAT_LAMPS, '');
+if (COAT_MAP_ONLY === THREE.ShaderChunk.lights_physical_pars_fragment) throw new Error('carReflections: three\'s clear coat chunk changed');
+/**
+ * The glass the same (its own gloss, all but a mirror, as the coat's): the garage's street lamp a pinpoint on the
+ * windscreen, the bloom a ball of light round it, once the glass was bulged (vehicles/smoothNormals: some point of
+ * it facing the lamp into the camera from a whole range of the camera's swing). The lamp's in the map: a small one.
+ */
+const GLASS_LAMPS = 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
+const GLASS_MAP_ONLY = COAT_MAP_ONLY.replace(GLASS_LAMPS, '');
+if (GLASS_MAP_ONLY === COAT_MAP_ONLY) throw new Error('carReflections: three\'s direct specular chunk changed');
 /** The map looked up stretched (ReflectionParams.stretch): a direction above the horizon taken lower, by `reflectStretch` (1 / stretch). */
 const STRETCH_AT = 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );';
 const STRETCHED = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
@@ -136,13 +154,13 @@ export class CarReflections {
   private car: THREE.Object3D | null = null;
   private drawnTurn: THREE.Quaternion | null = null;
   private readonly turned = new THREE.Euler();
-  /** Its copies' `reflectStretch` (1 / params.stretch; 1 if not `stretched`). */
+  /** Its copies' `reflectStretch` (1 / the stretch). */
   private readonly stretchK: THREE.IUniform<number> = { value: 1 };
 
-  /** `stretched`: its map looked up stretched (params.stretch) - the race's; the garage's backdrop as it is. */
+  /** `stretch`: its own (the garage's), in place of params.stretch. */
   constructor(
     private readonly params: ReflectionParams = REFLECTION,
-    private readonly stretched = true,
+    private readonly stretch: number | null = null,
   ) {
     this.target = CarReflections.makeTarget(params.size);
     this.cam = CarReflections.makeCam(params.near, this.target);
@@ -192,13 +210,18 @@ export class CarReflections {
     // (the plain parts' shader changes: a copy doesn't take them by itself; then the map's light taken out)
     const own = m.onBeforeCompile;
     const key = m.customProgramCacheKey();
+    const glass = m.name === 'glass';
     c.onBeforeCompile = (shader, renderer) => {
       own.call(c, shader, renderer);
       if (!this.params.lightFromMap) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', SPECULAR_ONLY);
       shader.uniforms.reflectStretch = this.stretchK;
-      shader.fragmentShader = 'uniform float reflectStretch;\n' + shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', STRETCHED);
+      shader.fragmentShader =
+        'uniform float reflectStretch;\n' +
+        shader.fragmentShader
+          .replace('#include <envmap_physical_pars_fragment>', STRETCHED)
+          .replace('#include <lights_physical_pars_fragment>', glass ? GLASS_MAP_ONLY : COAT_MAP_ONLY);
     };
-    c.customProgramCacheKey = () => `${key}|${this.params.lightFromMap ? 'lit' : 'reflectOnly'}|stretch`;
+    c.customProgramCacheKey = () => `${key}|${this.params.lightFromMap ? 'lit' : 'reflectOnly'}|stretch|${glass ? 'glassMapOnly' : 'coatMapOnly'}`;
     c.envMap = this.target.texture;
     copies.set(m, c);
     anyCopy.add(c);
@@ -231,7 +254,7 @@ export class CarReflections {
   private tune(c: THREE.MeshStandardMaterial): void {
     const p = this.params;
     const on = p.on && this.active && this.ready;
-    this.stretchK.value = this.stretched ? 1 / Math.max(1, p.stretch) : 1; // (a uniform: no shader change)
+    this.stretchK.value = 1 / Math.max(1, this.stretch ?? p.stretch); // (a uniform: no shader change)
     c.envMap = on ? this.target.texture : null;
     c.envMapIntensity = p.strength;
     if ((c as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
