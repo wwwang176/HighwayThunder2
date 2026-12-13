@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { FullResBloomPass } from '../render/bloomPass';
+import { CarReflections, REFLECTED_ONLY_LAYER } from '../render/carReflections';
 import { FlarePass } from '../render/flarePass';
 import { LightFlares, updateFlareScale } from '../render/lightFlares';
 import { NpcBeams } from '../render/npcBeams';
@@ -40,6 +41,8 @@ const CAR_YAW = Math.PI - 0.9;
 const LAMP = { x: 4.6, z: 1.5, h: 6.6, arm: 1.5 };
 const RAIL_X = 5.6;
 const FAR = 140; // the backdrop's distance (a curved strip round the car); the ground 2 FAR across
+/** The backdrop behind the camera (seen in the car's reflections only): its lights this many times as bright again. */
+const LIGHTS_GLOW = 12;
 const CITY_DIP = 1.8; // degrees: the backdrop's city this far under the camera's eye level
 const PUDDLES = 28; // the wet patches' picture, times across the ground (each 10 m)
 /** The title: the picture shifted this share of the screen's width right (the car on the right half), sliding back to the garage's over SLIDE_SECONDS. */
@@ -82,6 +85,8 @@ export class GarageScene {
   private readonly mirrored = new LightFlares(this.scene, 16);
   private car: THREE.Object3D | null = null;
   private running = false;
+  /** The car's reflections of the lay-by round it (render/carReflections: its own, this renderer's). */
+  private readonly reflections = new CarReflections();
   private t = 0;
   /** The picture's shift (a VIEW: 1 the title's, 0 the car in the middle, negative to the left), and its slide. */
   private shift = 0;
@@ -168,6 +173,7 @@ export class GarageScene {
     this.beams.add(this.car, 0, 0);
     this.beams.end();
     this.scene.add(this.car);
+    this.reflections.adopt(this.car);
     this.resize();
     if (!this.running) {
       this.running = true;
@@ -239,6 +245,7 @@ export class GarageScene {
     this.camera.position.set(r * Math.sin(a), CAM.h * s.h, r * Math.cos(a));
     this.camera.lookAt(0, CAM.look, 0);
     (this.bokeh.uniforms as { focus: { value: number } }).focus.value = this.camera.position.distanceTo(new THREE.Vector3(0, CAM.look, 0));
+    if (this.car) this.reflections.update(this.renderer, this.scene, this.car.position, this.car);
     this.composer.render();
   }
 
@@ -370,6 +377,30 @@ export class GarageScene {
     // down -z: the swing's one end, and the view shifted for the title or the race setup, ran past its edge.
     strip.rotation.y = CAM.base;
     this.scene.add(strip);
+    // The rest of the way round (behind the camera), the picture again (mirrored at each end: no seam) - seen only
+    // in the car's reflections (REFLECTED_ONLY_LAYER): its sides and front, toward the camera, reflect what is
+    // behind it - without, the dark.
+    const rest = Math.PI * 2 - arc;
+    const round = tex.clone();
+    round.wrapS = THREE.MirroredRepeatWrapping;
+    round.repeat.x = rest / arc;
+    // Its lights as bright as lights (the picture's brightest - the city's lights - made LIGHTS_GLOW times as bright:
+    // a picture's light only as bright as white, in the paint's few percent of reflection, lost; the sky left as it is).
+    const lit = new THREE.MeshBasicMaterial({ map: round, side: THREE.DoubleSide, fog: false });
+    lit.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float lightness = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb *= 1.0 + ${LIGHTS_GLOW.toFixed(1)} * smoothstep(0.45, 0.85, lightness);`,
+      );
+    };
+    const behind = new THREE.Mesh(new THREE.CylinderGeometry(FAR, FAR, height, 96, 1, true, Math.PI + arc / 2, rest), lit);
+    behind.position.y = strip.position.y;
+    behind.scale.x = -1;
+    behind.rotation.y = CAM.base;
+    behind.layers.set(REFLECTED_ONLY_LAYER);
+    this.scene.add(behind);
   }
 }
 

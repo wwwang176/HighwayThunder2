@@ -251,6 +251,21 @@ const paintCache = new Map<string, THREE.Material>();
  * near black like the underside.
  */
 const SHELL_INSIDE = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9, side: THREE.BackSide });
+/**
+ * The files' window glass (tunable): smooth and not metal - a glass's reflection, sharp, a few percent seen straight on
+ * and most of it at a glancing angle (the files' was a little rough and a third metal: with its dark colour that
+ * reflected less than glass does, the windows flat black). Set on each file's glass material as a car is built (before
+ * plainParts reads it).
+ */
+export const GLASS_LOOK = { roughness: 0.03, metalness: 0 };
+const glassSet = new WeakSet<THREE.Material>();
+function glassLook(m: THREE.MeshStandardMaterial): void {
+  if (glassSet.has(m)) return;
+  glassSet.add(m);
+  m.roughness = GLASS_LOOK.roughness;
+  m.metalness = GLASS_LOOK.metalness;
+}
+
 /** The paint (its front faces): one of the file's paint jobs (`livery`, or its own), or for a file without them `color`. */
 function paintFor(base: THREE.Material, t: CarTemplate, color: number, livery: string | undefined): THREE.Material {
   const name = livery !== undefined && t.liveries.has(livery) ? livery : t.liveries.keys().next().value;
@@ -329,6 +344,7 @@ function fromTemplate(
       m.material = paintFor(mat, t, color, livery);
       painted.push(m);
     }
+    if (mat.name === 'glass') glassLook(mat as THREE.MeshStandardMaterial);
     m.castShadow = mat.name !== 'glass';
   });
   for (const m of painted) m.add(new THREE.Mesh(m.geometry, SHELL_INSIDE)); // its back faces, dark

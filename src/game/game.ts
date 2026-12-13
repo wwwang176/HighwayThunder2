@@ -61,6 +61,8 @@ import { FinishShow } from './finishShow';
 
 /** A car type by id (the supercar for an id no longer known). */
 const specOf = (id: string): CarSpec => CARS[id] ?? STREET_RACER;
+/** A car's reflection and the car (its body: where the map is drawn from, hidden as it is). */
+type Reflecting = [CarReflections, THREE.Object3D];
 /** Rivals on the mountain road (the garage's cap too). */
 const MOUNTAIN_RIVALS = COURSE_RIVALS.mountain;
 /** The mountain road: the player's lane (d), where its grid is (s); below the road this far, a car has fallen off (put back). */
@@ -108,6 +110,7 @@ import type { EarPose } from '../audio/pan';
 import { engineOf, type EngineKind } from '../audio/engineCatalog';
 import type { SirenSource } from '../audio/sound';
 import { trafficEngine, type TrafficGearing } from '../audio/spatial';
+import { CarReflections, REFLECTION } from '../render/carReflections';
 
 /** The rivals' colours, for the HUD. */
 const RIVAL_CSS = RIVAL_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -219,6 +222,14 @@ export class Game {
   /** The picture's quality (render/quality: the settings' pixel ratio). */
   private quality = readQuality();
   private readonly post: PostFx;
+  /** The cars' reflections of what is round the player (render/carReflections). */
+  readonly reflections = new CarReflections();
+  /** The rivals' and police cars' own (reflectOthers), and whose map is drawn next (reflect: the player's among them). */
+  readonly othersReflect = new Map<PlayerCar, CarReflections>();
+  private othersTurn = 0;
+  /** A racer just come near: its map drawn whole before the turns go on. */
+  private reflectFirst: Reflecting | null = null;
+  private readonly reflectEntries = new WeakMap<CarReflections, Reflecting>();
   private flares!: LightFlares;
   readonly npcBeams = new NpcBeams();
   /** The police light bars' red and blue on the ground (all but the nearest's: its real light). */
@@ -2181,8 +2192,9 @@ export class Game {
     for (const r of this.rivals.list) this.gate.pass(r.index, r.car.lead, r.car.d);
     this.gate.update(play, this.camera.position);
     this.speedBlur(play, look);
-    // The traffic's bodies, those in this frame's view (the camera placed).
-    this.bodies.begin(this.camera, this.shadowLights()); // (the lights casting shadows)
+    // The traffic's bodies, those in this frame's view (the camera placed), and those round the player (in its
+    // reflections: beside it, behind it).
+    this.bodies.begin(this.camera, this.shadowLights(), this.reflections.carsRound(this.player.mesh.position)); // (the lights casting shadows)
     for (const npc of this.npcs.values()) npc.addBodies(this.bodies);
     this.player.addWheels(this.bodies);
     for (const r of this.rivals.list) r.car.addWheels(this.bodies);
@@ -2251,6 +2263,53 @@ export class Game {
     const h = this.renderer.domElement.height;
     updateFlareScale(this.flares.material, this.camera, h);
     updateFlareScale(this.road.lampFlareMaterial, this.camera, h);
-    if (draw) this.post.render();
+    if (draw) {
+      this.reflect();
+      this.post.render();
+    }
+  }
+
+  /**
+   * The cars' reflections: the player's map, and the rivals' and police cars' each its own, of what is round it -
+   * theirs only within REFLECTION.othersWithin of the player (further, none: too small to see). One map drawn at a
+   * time, a few of its faces a frame (REFLECTION.facesPerFrame), in turn, the player's among them (the user's call);
+   * one just come near drawn first (its map old).
+   */
+  private reflect(): void {
+    // (the others adopted first: their parts theirs, not the player's; then the traffic round the player the
+    // player's: those in the scene now - the traffic's come and go)
+    const near = this.reflectOthers();
+    this.reflections.adopt(this.scene);
+    if (near.fresh) this.reflectFirst = near.fresh;
+    if (this.reflectFirst && !near.list.includes(this.reflectFirst)) this.reflectFirst = null; // (gone off again)
+    const turns: Reflecting[] = [[this.reflections, this.player.mesh], ...near.list];
+    const [r, car] = this.reflectFirst ?? turns[this.othersTurn % turns.length];
+    if (!r.update(this.renderer, this.scene, car.position, car)) return;
+    // (its map whole: the next one's turn)
+    if (this.reflectFirst) this.reflectFirst = null;
+    else this.othersTurn++;
+  }
+
+  /** The rivals' and police cars' reflections kept (made, let go, on near the player, off further): those on, and one just come on. */
+  private reflectOthers(): { list: Reflecting[]; fresh: Reflecting | null } {
+    const cars = [...this.rivals.list.map((r) => r.car), ...(this.police?.list ?? []).map((p) => p.car)];
+    for (const [car, r] of this.othersReflect) {
+      if (cars.includes(car)) continue;
+      r.dispose();
+      this.othersReflect.delete(car);
+    }
+    const list: Reflecting[] = [];
+    let fresh: Reflecting | null = null;
+    for (const car of cars) {
+      let r = this.othersReflect.get(car);
+      if (!r) this.othersReflect.set(car, (r = new CarReflections()));
+      r.adopt(car.mesh);
+      const on = car.mesh.position.distanceTo(this.player.mesh.position) < REFLECTION.othersWithin;
+      // (the same pair each frame for a car: reflect's reflectFirst found among them)
+      const entry = (this.reflectEntries.get(r) ?? this.reflectEntries.set(r, [r, car.mesh]).get(r))!;
+      if (r.setActive(on)) fresh ??= entry;
+      if (on) list.push(entry);
+    }
+    return { list, fresh };
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LampPools, type PoolColumn } from '../render/lampPools';
+import { leaveOutOfReflections } from '../render/carReflections';
 import { FLARE_AIM, makeFlareMaterial } from '../render/lightFlares';
 import { LANE_COUNT, LANE_WIDTH, LEFT_RAIL_X, MEDIAN_FAR_X, MEDIAN_NEAR_X, ONCOMING_X, RAIL_D, ROAD_HALF_WIDTH } from '../config';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
@@ -1221,6 +1222,9 @@ export class RoadScene implements Scenery {
     this.pierCaps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), deck.material, piers);
     this.pierColumns = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), deck.material, piers * PIER.columns.length);
     this.strip.add(this.pierCaps, this.pierColumns);
+    // (under the deck: not in the cars' reflections - carReflections draws only what shows in them)
+    leaveOutOfReflections(this.pierCaps);
+    leaveOutOfReflections(this.pierColumns);
 
     // The median's guardrails: a beam along each side of its strip, facing its carriageway, posts every 4 m.
     const metal = new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.4, metalness: 0.7 });
@@ -1237,6 +1241,7 @@ export class RoadScene implements Scenery {
     const postCount = (STRIP_LEN / 4) * 2;
     this.posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.8, 0.14), metal, postCount);
     this.strip.add(this.posts);
+    leaveOutOfReflections(this.posts); // (small: not in the cars' reflections; the beams are)
 
     // The strip's shrubs: a pattern repeating every STRIP_PERIOD m (the strip laid on a whole one), each its own
     // size and place across.
@@ -1251,6 +1256,7 @@ export class RoadScene implements Scenery {
       per * (STRIP_LEN / STRIP_PERIOD),
     );
     this.strip.add(this.shrubs);
+    leaveOutOfReflections(this.shrubs); // (small, low: not in the cars' reflections)
 
     // Street lights, opposite arrangement: each row has a lamp on the right shoulder
     // and one on the median facing it, so their pools meet across our carriageway
@@ -1292,6 +1298,8 @@ export class RoadScene implements Scenery {
       }
     }
     this.strip.add(this.poles, this.arms, this.heads);
+    leaveOutOfReflections(this.poles); // (thin: not in the cars' reflections; the lamps' heads are)
+    leaveOutOfReflections(this.arms);
     // Their pools of light: light in the ground's shaders, by road position (rows every LAMP_SPACING m of s from
     // 0: the strip starts on a whole STRIP_PERIOD, which LAMP_SPACING divides).
     this.lampPools = new LampPools(columns, LAMP_SPACING, ((STRIP_BEHIND % LAMP_SPACING) + LAMP_SPACING) % LAMP_SPACING, {
@@ -1461,6 +1469,7 @@ export class RoadScene implements Scenery {
     this.streets = new THREE.InstancedMesh(quad, streetMaterial(pxScale), this.cityRoads.length * reps);
     this.streets.renderOrder = -0.8;
     this.city.add(this.streets);
+    leaveOutOfReflections(this.streets); // (the city's small and low: not in the cars' reflections - its towers are)
 
     // Their crossings, over them.
     this.cityCrossings = plan.crossings.map((c) => ({ ...c, q: turn(c.yaw) }));
@@ -1474,6 +1483,7 @@ export class RoadScene implements Scenery {
     this.crossings = new THREE.InstancedMesh(cquad, crossingMaterial(pxScale), this.cityCrossings.length * reps);
     this.crossings.renderOrder = -0.75;
     this.city.add(this.crossings);
+    leaveOutOfReflections(this.crossings); // (the city's small and low: not in the cars' reflections - its towers are)
 
     // Their traffic (TRAFFIC): each lane's cars spread round it, all at its speed.
     const trnd = seeded(77);
@@ -1506,6 +1516,7 @@ export class RoadScene implements Scenery {
     body.setAttribute('carB', new THREE.InstancedBufferAttribute(bodyB, 4));
     this.carBodies = new THREE.InstancedMesh(body, carBodyMaterial(), cars);
     this.city.add(this.carBodies);
+    leaveOutOfReflections(this.carBodies); // (the city's small and low: not in the cars' reflections - its towers are)
     const lights = new THREE.BufferGeometry();
     lights.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cars * 2 * 3), 3));
     lights.setAttribute('carA', new THREE.BufferAttribute(new Float32Array(cars * 8), 4));
@@ -1529,6 +1540,7 @@ export class RoadScene implements Scenery {
     );
     this.streetPoles.count = 0;
     this.city.add(this.streetPoles);
+    leaveOutOfReflections(this.streetPoles); // (the city's small and low: not in the cars' reflections - its towers are)
     const fgeo = new THREE.BufferGeometry();
     const fcol = new Float32Array(n * 3);
     const fsize = new Float32Array(n).fill(1.1);
@@ -1677,6 +1689,7 @@ export class RoadScene implements Scenery {
       new THREE.PointsMaterial({ color: 0xbfcbe6, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.7 }),
     );
     this.far.add(stars);
+    leaveOutOfReflections(stars); // (too faint to see in the cars' glass; blocks in their low-res map)
     // The sky: night-black overhead, the city's glow along the horizon (and on down, the city under it) - drawn
     // first, behind everything (inside the camera's far plane).
     const sky = new THREE.Mesh(
