@@ -356,6 +356,12 @@ export class CarReflections {
     return drawn;
   }
 
+  /** The map drawn whole now, from its first face (a face part-way through dropped): update's six. How many drawn. */
+  redraw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, own?: THREE.Object3D): number {
+    this.face = 0;
+    return this.update(renderer, scene, at, 6, own);
+  }
+
   /** The next faces, up to `n` (as three's CubeCamera.update draws all six), stopping at the sixth (the map blurred anew); how many. */
   private drawFaces(renderer: THREE.WebGLRenderer, scene: THREE.Scene, n: number): number {
     const cam = this.cam;

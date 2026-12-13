@@ -437,6 +437,11 @@ export class Intro {
     return this.shots.reduce((a, s) => a + s.seconds, 0);
   }
 
+  /** The shot now (0: the first; the shots' count once over): a cut as it changes. */
+  get shotIndex(): number {
+    return this.shot;
+  }
+
   /** When the countdown starts (s): COUNTDOWN_INTO the last shot, the camera still coming round into place. */
   get countdownAt(): number {
     return this.seconds - LAST_SHOT + COUNTDOWN_INTO;
