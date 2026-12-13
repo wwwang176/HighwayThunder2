@@ -77,19 +77,20 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   c.add(camera, 'bobHzPerKmh', 0, 0.5, 0.01).name('路面震動頻率：每 km/h 增加');
   c.add(camera, 'bobHzMax', 1, 40, 1).name('路面震動頻率：上限');
   const rf = gui.addFolder('車身反射');
-  rf.add(REFLECTION, 'on').name('開啟').onChange(retuneReflections);
+  // (.listen: the graphics setting changes these too - render/graphics)
+  rf.add(REFLECTION, 'on').name('開啟').onChange(retuneReflections).listen();
   rf.add(REFLECTION, 'strength', 0, 3, 0.05).name('反射強度').onChange(retuneReflections);
   rf.add(REFLECTION, 'clearcoat', 0, 1, 0.05).name('車漆亮光漆層').onChange(retuneReflections);
   rf.add(REFLECTION, 'clearcoatRoughness', 0, 0.5, 0.01).name('亮光漆粗糙度（0 = 鏡面）').onChange(retuneReflections);
-  rf.add(REFLECTION, 'size', [64, 128, 256, 512]).name('反射貼圖解析度 px').onChange(retuneReflections);
+  rf.add(REFLECTION, 'size', [64, 128, 256, 512]).name('反射貼圖解析度 px').onChange(retuneReflections).listen();
   rf.add(REFLECTION, 'near', 0.05, 3, 0.05).name('反射不畫多近的東西 m').onChange(retuneReflections);
   rf.add(REFLECTION, 'lift', -0.5, 1.5, 0.05).name('反射相機高度 m');
-  rf.add(REFLECTION, 'ownEvery', 1, 12, 1).name('我的車反射每幾格更新');
-  rf.add(REFLECTION, 'nearestEvery', 1, 96, 1).name('最近的對手每幾格更新');
-  rf.add(REFLECTION, 'secondEvery', 1, 96, 1).name('第二近的對手每幾格更新');
-  rf.add(REFLECTION, 'restEvery', 1, 192, 1).name('其他對手每幾格更新');
+  rf.add(REFLECTION, 'ownEvery', 1, 12, 1).name('我的車反射每幾格更新').listen();
+  rf.add(REFLECTION, 'nearestEvery', 1, 96, 1).name('最近的對手每幾格更新').listen();
+  rf.add(REFLECTION, 'secondEvery', 1, 96, 1).name('第二近的對手每幾格更新').listen();
+  rf.add(REFLECTION, 'restEvery', 1, 192, 1).name('其他對手每幾格更新').listen();
   rf.add(REFLECTION, 'carsWithin', 0, 200, 5).name('反射裡畫多遠內的路人車 m');
-  rf.add(REFLECTION, 'othersWithin', 0, 200, 5).name('多近的對手／警車有自己的反射 m');
+  rf.add(REFLECTION, 'othersWithin', 0, 200, 5).name('多近的對手／警車有自己的反射 m').listen();
   const n = gui.addFolder('夜晚燈光');
   n.add(NIGHT, 'lampIntensity', 0, 3000, 10).name('路燈亮度（近處真實光源）');
   n.add(NIGHT, 'poolStrength', 0, 2, 0.05).name('路燈光區亮度（遠處）');

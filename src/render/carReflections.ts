@@ -217,6 +217,8 @@ export class CarReflections {
       this.cam = CarReflections.makeCam(this.params.near, this.target);
       this.unready();
     }
+    // (off: its map stale when on again - of where the car was then, maybe half drawn - not shown till drawn anew)
+    if (!this.params.on) this.unready();
     this.cam.children.forEach((c) => {
       const pc = c as THREE.PerspectiveCamera;
       pc.near = this.params.near;

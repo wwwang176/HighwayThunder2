@@ -1,6 +1,6 @@
 /**
- * The picture's quality (the settings pop-up: Garage): how finely the race is drawn, as the renderer's pixel ratio.
- * Plain data and functions, and the setting's reading and keeping.
+ * The picture's resolution (the settings pop-up's Graphics page: render/graphics, which keeps it): how finely the
+ * race is drawn, as the renderer's pixel ratio. Plain data and functions.
  *
  * Each level is an absolute pixel ratio, the same load on any screen: Balanced draws one pixel per CSS pixel on a
  * desktop and a laptop alike. A level finer than the screen's own (its devicePixelRatio) does nothing: it is drawn
@@ -48,25 +48,4 @@ export function qualityAvailable(pixelRatio: number, devicePixelRatio: number): 
   const i = QUALITY_LEVELS.findIndex((q) => q.pixelRatio === pixelRatio);
   const lower = QUALITY_LEVELS[i + 1];
   return i < 0 || lower === undefined || lower.pixelRatio < deviceCap(devicePixelRatio);
-}
-
-const QUALITY_KEY = 'ht2.pixelRatio';
-
-/** The level kept (only one of QUALITY_LEVELS; anything else, or storage off: the default). */
-export function readQuality(): number {
-  try {
-    const v = localStorage.getItem(QUALITY_KEY);
-    return QUALITY_LEVELS.find((q) => String(q.pixelRatio) === v)?.pixelRatio ?? DEFAULT_QUALITY;
-  } catch {
-    return DEFAULT_QUALITY;
-  }
-}
-
-/** Keep it for the next visit (storage full or off: not kept, the game goes on). */
-export function saveQuality(pixelRatio: number): void {
-  try {
-    localStorage.setItem(QUALITY_KEY, String(pixelRatio));
-  } catch {
-    // Nothing to do: the next visit starts at the default.
-  }
 }

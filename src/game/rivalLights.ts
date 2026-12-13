@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AIM_DOWN, createHeadlight, HEADLIGHTS, HIGH_BEAM_DECAY, RIVAL_DECAY } from '../vehicles/headlight';
+import { AIM_DOWN, createHeadlight, HEADLIGHTS, HIGH_BEAM_DECAY, RIVAL_DECAY, setShadow } from '../vehicles/headlight';
 import { MAX_RIVALS } from './carSelection';
 
 /**
@@ -57,6 +57,11 @@ export class RivalLightPool {
       this.lamps.push(l);
       this.park(l);
     }
+  }
+
+  /** Its shadowed lamps' shadows (the first SHADOW_LAMPS) on or off, their maps `size` px (the graphics setting). */
+  setShadows(on: boolean, size: number): void {
+    for (let i = 0; i < SHADOW_LAMPS; i++) setShadow(this.lamps[i], on, size);
   }
 
   /**

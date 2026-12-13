@@ -9,7 +9,7 @@ import { POST, PostFx } from '../render/postFx';
 import { blurAmount, blurMask as emptyBlurMask, MASK_POINTS, motionCenter, type BlurMask } from '../render/speedBlur';
 import { BlurMaskView } from '../debug/blurMaskView';
 import { flameTextures } from '../render/exhaustFlames';
-import { HEADLIGHTS } from '../vehicles/headlight';
+import { HEADLIGHTS, setShadow } from '../vehicles/headlight';
 import { BodyInstances } from '../render/bodyInstances';
 import type { Plan } from '../ai/planner';
 import type GUI from 'lil-gui';
@@ -35,7 +35,8 @@ import { TrafficSim } from '../traffic/trafficAI';
 import { DEFAULT_SPACING, Occupant } from '../traffic/spawner';
 import { TRAFFIC_PLAN_EVERY, TrafficFocus, TrafficWorld } from '../sim/trafficWorld';
 import { wakers } from '../traffic/wake';
-import { pixelRatioFor, readQuality } from '../render/quality';
+import { pixelRatioFor } from '../render/quality';
+import { applyGraphics, graphicsOf, readGraphics, SHADOW_MAP, type Graphics } from '../render/graphics';
 import { Driver, selfStateOf } from '../ai/driver';
 import type { TrafficBox } from '../ai/sensors';
 import { laneCenter, lanesOccupied, surfaceGrip } from '../road/coords';
@@ -219,8 +220,8 @@ const INTRO_BAG_KEY = 'ht2.introBag';
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
-  /** The picture's quality (render/quality: the settings' pixel ratio). */
-  private quality = readQuality();
+  /** The graphics settings in effect (render/graphics: the settings' Graphics page). */
+  private graphics = graphicsOf(readGraphics());
   private readonly post: PostFx;
   /** The cars' reflections of what is round the player (render/carReflections). */
   readonly reflections = new CarReflections();
@@ -421,10 +422,10 @@ export class Game {
     physics.timestep = PHYSICS_DT;
     // (No antialiasing of its own: the picture's edges are smoothed in render/postFx.)
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(pixelRatioFor(this.quality, devicePixelRatio));
+    this.renderer.setPixelRatio(pixelRatioFor(this.graphics.resolution, devicePixelRatio));
     // Night: lights glow through flare sprites (steady however far), and through a gentle
-    // bloom over them (render/postFx: only what is brighter than white). Only the player's
-    // headlights cast shadows (needed for their low-beam cookie).
+    // bloom over them (render/postFx: only what is brighter than white). The headlights' shadows
+    // (the player's, the rivals' near ones) as the graphics setting says: applyShadows.
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -455,7 +456,8 @@ export class Game {
     // The course to start on: the one picked last (main.ts; ?skidpad the practice ground).
     this.useCourse(opts.skidpad ? 'skidpad' : opts.mountain ? 'mountain' : 'highway');
     this.settings = new SettingsPopup(uiRoot, this.pad);
-    this.settings.onQuality = (pr) => this.setQuality(pr);
+    this.settings.onGraphics = (g) => this.setGraphics(g);
+    this.setGraphics(this.graphics);
     this.settings.onVolumes = (v) => this.setVolumes(v);
     this.setVolumes(loadVolumes(store));
     this.garage = new Garage(uiRoot, RIVAL_COLORS, (cars) => {
@@ -691,15 +693,24 @@ export class Game {
     this.music.muted = v.muted;
   }
 
-  /** The picture's quality (render/quality: the settings' pixel ratio), kept; drawn at it from now on. */
-  setQuality(pixelRatio: number): void {
-    this.quality = pixelRatio;
+  /** The graphics settings taken (the settings' OK; and at the start): the resolution, the shadows, the rest render's (applyGraphics). */
+  setGraphics(g: Graphics): void {
+    this.graphics = g;
+    applyGraphics(g);
+    this.applyShadows();
     this.resize();
+  }
+
+  /** The headlights' shadows as the setting says: the player's (off: none), the rivals' near lamps' (high, mid). */
+  private applyShadows(): void {
+    const level = this.graphics.shadows;
+    for (const l of this.player.headlights) setShadow(l, level !== 'off', SHADOW_MAP[level]);
+    this.rivalLights.setShadows(level === 'high' || level === 'mid', SHADOW_MAP[level]);
   }
 
   private resize(): void {
     // (Its screen's ratio too: moved onto another screen, a level it can't show there is drawn as its finest.)
-    this.renderer.setPixelRatio(pixelRatioFor(this.quality, devicePixelRatio));
+    this.renderer.setPixelRatio(pixelRatioFor(this.graphics.resolution, devicePixelRatio));
     this.renderer.setSize(innerWidth, innerHeight);
     this.post.setSize(innerWidth, innerHeight);
     this.smoke.setView(this.renderer.getDrawingBufferSize(RESIZE_V).y);
@@ -893,6 +904,7 @@ export class Game {
       this.player = new PlayerCar(this.physics, this.scene, { spec: specOf(cars.player), livery: cars.paint[cars.player] });
       this.player.surfaceGrip = surfaceGrip;
       this.player.road = this.roadLine;
+      this.applyShadows(); // (its headlights new)
       const shown = !this.gui._hidden;
       this.gui.destroy();
       this.gui = createTuningPanel(this.player.params, this.rig.params, this.trafficSettings, this.aiSettings);
@@ -2276,6 +2288,7 @@ export class Game {
    * player's most often (ownEvery), then the nearest racer's, the second nearest's, the rest's.
    */
   private reflect(): void {
+    if (!REFLECTION.on) return; // (off - the graphics setting: its copies without the map, nothing to adopt or draw)
     // (the others adopted first: their parts theirs, not the player's; then the traffic round the player the
     // player's: those in the scene now - the traffic's come and go)
     const near = this.reflectOthers();

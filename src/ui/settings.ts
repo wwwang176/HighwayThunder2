@@ -1,4 +1,5 @@
-import { QUALITY_LEVELS, qualityAvailable, readQuality, saveQuality } from '../render/quality';
+import { QUALITY_LEVELS, qualityAvailable } from '../render/quality';
+import { graphicsOf, LEVELS, levelLabel, PRESET_ORDER, presetLabel, readGraphics, saveGraphics, SMOOTHINGS, withItem, type Graphics, type GraphicsPick, type PresetPick } from '../render/graphics';
 import { store } from '../game/storage';
 import { getLang, saveSettings, setLang, t, type Key, type Lang } from './i18n';
 import { loadVolumes, saveVolumes, tenths, type Volumes } from '../audio/volumes';
@@ -11,8 +12,20 @@ const LANGS: [Lang, string][] = [
   ['zh', '中文'],
   ['en', 'English'],
 ];
-type Tab = 'general' | 'controls';
-const TABS: Tab[] = ['general', 'controls'];
+type Tab = 'general' | 'graphics' | 'controls';
+const TABS: Tab[] = ['general', 'graphics', 'controls'];
+/** The overall preset's choices: the presets, then Custom. */
+const PRESET_PICKS: readonly PresetPick[] = [...PRESET_ORDER, 'custom'];
+
+/** A graphics item's row: its choices (their names; any this screen can't show greyed), the one in effect. */
+interface GfxItem {
+  key: keyof Graphics;
+  label: string;
+  values: readonly Graphics[keyof Graphics][];
+  names: string[];
+  shown: boolean[];
+  now: number;
+}
 
 /** A row of the page open: drawn, and what ← → (adjust) and Enter (enter: else OK) do on it. */
 interface Row {
@@ -25,8 +38,9 @@ const copy = (c: ControlSettings): ControlSettings => ({ ...c, maps: { ...c.maps
 
 /**
  * The settings pop-up, over whatever opened it - the garage (its button, or O) or the pause (its menu) - on a veil
- * of its own, in two pages (tabs, the first row): the general (language, quality, volumes) and the controls (the
- * keyboard or a wheel / pad, its calibration, a wheel's turn). Nothing it sets counts till OK; it shows itself in the
+ * of its own, in three pages (tabs, the first row): the general (language, volumes), the graphics (render/graphics:
+ * an overall preset or Custom, and the items under it - a preset sets them, any of them picked makes it Custom) and
+ * the controls (the keyboard or a wheel / pad, its calibration, a wheel's turn). Nothing it sets counts till OK; it shows itself in the
  * language picked in it at once; the volumes (music, sound: Mute or 10-100 %) are heard at once, put back on cancel.
  * ↑ ↓ the row, ← → its choice (on the first, the page), Enter OK (on the calibrate row: calibrating), Esc cancel
  * (the game's keys: game.bindKeys). Calibrating (Calibrator) takes the pop-up over: Enter the step, Esc out of it.
@@ -36,8 +50,8 @@ export class SettingsPopup {
   private readonly box: HTMLElement;
   /** The language picked but not yet the game's (OK takes it; cancel drops it). */
   private pendingLang: Lang = 'zh';
-  /** The quality picked (render/quality's pixel ratio; OK takes it). */
-  private pendingQuality = readQuality();
+  /** The graphics picked (OK takes them). */
+  private pendingGraphics: GraphicsPick = readGraphics();
   /** The volumes picked (heard at once; OK keeps them, cancel puts the saved ones back). */
   private pendingVolumes: Volumes = loadVolumes(store);
   /** The controls picked (OK takes them: the pad's). */
@@ -50,8 +64,8 @@ export class SettingsPopup {
   private calMiss = false;
   /** The pad there was at the last draw (one found or lost: drawn again). */
   private padSeen: string | null = null;
-  /** The quality taken (OK): the game draws at it. */
-  onQuality: (pixelRatio: number) => void = () => {};
+  /** The graphics taken (OK): the game draws with them. */
+  onGraphics: (g: Graphics) => void = () => {};
   /** The volumes to be heard (picked, taken, or put back). */
   onVolumes: (v: Volumes) => void = () => {};
 
@@ -84,7 +98,7 @@ export class SettingsPopup {
   open(over: HTMLElement): void {
     this.el.style.setProperty('--accent', getComputedStyle(over).getPropertyValue('--accent').trim());
     this.pendingLang = getLang();
-    this.pendingQuality = readQuality();
+    this.pendingGraphics = readGraphics();
     this.pendingVolumes = loadVolumes(store);
     this.pendingControls = copy(this.pad.controls);
     this.tab = 'general';
@@ -136,9 +150,10 @@ export class SettingsPopup {
     this.close();
     saveSettings(store, { lang: this.pendingLang });
     if (this.pendingLang !== getLang()) setLang(this.pendingLang);
-    if (this.pendingQuality !== readQuality()) {
-      saveQuality(this.pendingQuality);
-      this.onQuality(this.pendingQuality);
+    if (JSON.stringify(this.pendingGraphics) !== JSON.stringify(readGraphics())) {
+      const changed = JSON.stringify(graphicsOf(this.pendingGraphics)) !== JSON.stringify(graphicsOf(readGraphics()));
+      saveGraphics(this.pendingGraphics);
+      if (changed) this.onGraphics(graphicsOf(this.pendingGraphics));
     }
     this.pad.controls = copy(this.pendingControls);
     saveControls(store, this.pad.controls);
@@ -152,7 +167,68 @@ export class SettingsPopup {
       html: html`<div class="s-tabs">${TABS.map((k) => `<button class="s-btn ${k === this.tab ? 'sel' : ''}" data-tab="${k}"><span>${t(`settings.tab.${k}` as Key, {}, l)}</span></button>`).join('')}</div>`,
       adjust: (d) => (this.tab = TABS[Math.max(0, Math.min(TABS.length - 1, TABS.indexOf(this.tab) + d))]),
     };
-    return [tabs, ...(this.tab === 'general' ? this.generalRows(l) : this.controlRows(l))];
+    return [tabs, ...(this.tab === 'general' ? this.generalRows(l) : this.tab === 'graphics' ? this.graphicsRows(l) : this.controlRows(l))];
+  }
+
+  /** The graphics: the overall preset (or Custom), then each item (picking one: Custom). */
+  private graphicsRows(l: Lang): Row[] {
+    const p = this.pendingGraphics;
+    const preset: Row = {
+      html: this.sub(
+        t('settings.preset', {}, l),
+        `<div class="s-quality">${PRESET_PICKS.map((k) => `<button class="s-btn ${k === p.preset ? 'sel' : ''}" data-preset="${k}"><span>${t(presetLabel(k), {}, l)}</span></button>`).join('')}</div>`,
+      ),
+      adjust: (d) => (p.preset = PRESET_PICKS[Math.max(0, Math.min(PRESET_PICKS.length - 1, PRESET_PICKS.indexOf(p.preset) + d))]),
+    };
+    return [
+      preset,
+      ...this.gfxItems(l).map((it) => ({
+        html: this.sub(
+          it.label,
+          `<div class="s-quality">${it.names.map((name, i) => (it.shown[i] ? `<button class="s-btn ${i === it.now ? 'sel' : ''}" data-gfx="${it.key}" data-val="${i}"><span>${name}</span></button>` : `<button class="s-btn soon" disabled><span>${name}</span></button>`)).join('')}</div>`,
+        ),
+        adjust: (d: number) => {
+          // (the next one this screen shows)
+          for (let i = it.now + d; i >= 0 && i < it.values.length; i += d) {
+            if (!it.shown[i]) continue;
+            this.pickGfx(it.key, i);
+            break;
+          }
+        },
+      })),
+    ];
+  }
+
+  /** The graphics' items as picked: each its choices, the one in effect. */
+  private gfxItems(l: Lang): GfxItem[] {
+    const g = graphicsOf(this.pendingGraphics);
+    const off = t('level.off', {}, l);
+    const levels = (key: 'reflections' | 'shadows' | 'bloom', label: Key): GfxItem => ({
+      key,
+      label: t(label, {}, l),
+      values: LEVELS,
+      names: LEVELS.map((v) => t(levelLabel(v), {}, l)),
+      shown: LEVELS.map(() => true),
+      now: LEVELS.indexOf(g[key]),
+    });
+    const res = QUALITY_LEVELS.map((q) => q.pixelRatio);
+    const resShown = res.map((r) => qualityAvailable(r, devicePixelRatio));
+    return [
+      // (finer than this screen shows: greyed - the finest it does lit, as it is drawn then)
+      { key: 'resolution', label: t('settings.resolution', {}, l), values: res, names: res.map((r) => `${r * 100}%`), shown: resShown, now: res.findIndex((r, i) => resShown[i] && r <= g.resolution) },
+      levels('reflections', 'settings.reflections'),
+      levels('shadows', 'settings.shadows'),
+      { key: 'antialias', label: t('settings.antialias', {}, l), values: SMOOTHINGS, names: ['SMAA', 'FXAA', off], shown: [true, true, true], now: SMOOTHINGS.indexOf(g.antialias) },
+      levels('bloom', 'settings.bloom'),
+      { key: 'speedBlur', label: t('settings.speedBlur', {}, l), values: [true, false], names: [t('level.on', {}, l), off], shown: [true, true], now: g.speedBlur ? 0 : 1 },
+    ];
+  }
+
+  /** An item's choice `i` picked: Custom, with it (the same as in effect: nothing changes). */
+  private pickGfx(key: keyof Graphics, i: number): void {
+    const it = this.gfxItems(this.pendingLang).find((x) => x.key === key)!;
+    if (i === it.now) return;
+    this.pendingGraphics = withItem(this.pendingGraphics, key, it.values[i]);
   }
 
   private generalRows(l: Lang): Row[] {
@@ -162,15 +238,6 @@ export class SettingsPopup {
         adjust: (d) => {
           const i = LANGS.findIndex(([k]) => k === this.pendingLang);
           this.pendingLang = LANGS[Math.max(0, Math.min(LANGS.length - 1, i + d))][0];
-        },
-      },
-      {
-        html: this.sub(t('settings.quality', {}, l), `<div class="s-quality">${QUALITY_LEVELS.map((q) => (qualityAvailable(q.pixelRatio, devicePixelRatio) ? `<button class="s-btn ${q.pixelRatio === this.pendingQuality ? 'sel' : ''}" data-quality="${q.pixelRatio}"><span>${t(q.label, {}, l)}</span></button>` : `<button class="s-btn soon" disabled><span>${t(q.label, {}, l)}</span></button>`)).join('')}</div>`),
-        adjust: (d) => {
-          // (← finer; none this screen can't show)
-          const shown = QUALITY_LEVELS.filter((q) => qualityAvailable(q.pixelRatio, devicePixelRatio));
-          const i = shown.findIndex((q) => q.pixelRatio === this.pendingQuality);
-          this.pendingQuality = shown[Math.max(0, Math.min(shown.length - 1, (i < 0 ? 0 : i) + d))].pixelRatio;
         },
       },
       { html: this.volumeRow('music', t('settings.music', {}, l), l), adjust: (d) => this.setVolume('music', this.pendingVolumes.music + d / 10) },
@@ -245,7 +312,8 @@ export class SettingsPopup {
       box.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => ((this.row = Number(b.closest<HTMLElement>('[data-row]')?.dataset.row ?? this.row)), fn(b), this.draw())));
     pick('[data-tab]', (b) => ((this.tab = b.dataset.tab as Tab), (this.row = 0)));
     pick('[data-lang]', (b) => (this.pendingLang = b.dataset.lang as Lang));
-    pick('[data-quality]', (b) => (this.pendingQuality = Number(b.dataset.quality)));
+    pick('[data-preset]', (b) => (this.pendingGraphics.preset = b.dataset.preset as PresetPick));
+    pick('[data-gfx]', (b) => this.pickGfx(b.dataset.gfx as keyof Graphics, Number(b.dataset.val)));
     pick('[data-device]', (b) => (this.pendingControls.device = b.dataset.device as ControlSettings['device']));
     pick('[data-mode]', (b) => (this.pendingControls.steerMode = b.dataset.mode as ControlSettings['steerMode']));
     pick('[data-rotation]',(b) => (this.pendingControls.rotation = Number(b.dataset.rotation)));
