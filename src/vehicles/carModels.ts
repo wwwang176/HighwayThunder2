@@ -4,6 +4,7 @@ import type { CarStyle } from './cars/types';
 import { addDiscSlots } from './brakeDisc';
 import { addTread } from './tyreTread';
 import { FILE_GROUND, modelScale } from './modelScale';
+import { bulgeNormals, smoothNormals } from './smoothNormals';
 
 /**
  * Car bodies made in Blender (tools/models/*.py → public/models/*.glb, see
@@ -144,6 +145,7 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
         gltf.scene.traverse((o) => {
           const m = (o as THREE.Mesh).material as THREE.Material | undefined;
           if (m && m.side === THREE.DoubleSide) m.shadowSide = THREE.BackSide;
+          if (m && (m.name === 'paint' || m.name === 'glass')) curved(o as THREE.Mesh, m.name === 'glass');
         });
         const wheel = gltf.scene.getObjectByName('wheel') ?? null;
         wheel?.removeFromParent();
@@ -171,6 +173,23 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
       onProgress?.(++done, total); // (the loading screen's bar: a model in, or given up on)
     }),
   );
+}
+
+/**
+ * The body's paint and glass smoothed across their gentle folds (under this many degrees; smoothNormals), the glass
+ * tipped out from its middle this much at its edges too (bulgeNormals): the files' flat low-poly faces - a windscreen
+ * one flat face, a flat mirror once the cars reflect what is round them - lit and reflecting as curved panels. The
+ * user's call (A + C), from the garage.
+ */
+const CREASE_DEG = 50;
+const GLASS_BULGE = 0.35;
+
+/** A body part (paint or glass) given curved panels' normals (CREASE_DEG, GLASS_BULGE). */
+function curved(mesh: THREE.Mesh, glass: boolean): void {
+  const g = smoothNormals(mesh.geometry, CREASE_DEG);
+  if (glass) bulgeNormals(g, GLASS_BULGE);
+  mesh.geometry.dispose();
+  mesh.geometry = g;
 }
 
 /** A point in a file's space (`v`, set) where it is once the file is grown `s` times about its ground. */

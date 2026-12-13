@@ -41,8 +41,17 @@ const CAR_YAW = Math.PI - 0.9;
 const LAMP = { x: 4.6, z: 1.5, h: 6.6, arm: 1.5 };
 const RAIL_X = 5.6;
 const FAR = 140; // the backdrop's distance (a curved strip round the car); the ground 2 FAR across
-/** The backdrop behind the camera (seen in the car's reflections only): its lights this many times as bright again. */
+/**
+ * The backdrop's lights, in the car's reflections, this many times as bright again (all the way round: behind the
+ * camera, where it is seen in them only, and the strip the camera sees too - as the map is drawn only).
+ */
 const LIGHTS_GLOW = 12;
+/**
+ * The garage's reflections stretched up this many times (the race's REFLECTION.stretch 3): the car's big panels -
+ * bonnet, screen, roof, the doors' top - reflect the way the camera looks, up, the sky over the city; at 6 the city
+ * on them (the user's call).
+ */
+const GARAGE_STRETCH = 6;
 const CITY_DIP = 1.8; // degrees: the backdrop's city this far under the camera's eye level
 const PUDDLES = 28; // the wet patches' picture, times across the ground (each 10 m)
 /** The title: the picture shifted this share of the screen's width right (the car on the right half), sliding back to the garage's over SLIDE_SECONDS. */
@@ -86,7 +95,9 @@ export class GarageScene {
   private car: THREE.Object3D | null = null;
   private running = false;
   /** The car's reflections of the lay-by round it (render/carReflections: its own, this renderer's). */
-  private readonly reflections = new CarReflections(REFLECTION, false); // (its backdrop not stretched: carReflections' stretch)
+  private readonly reflections = new CarReflections(REFLECTION, GARAGE_STRETCH);
+  /** The strip's lights' LIGHTS_GLOW: 0 on the screen, LIGHTS_GLOW while the reflections' map is drawn. */
+  private readonly stripGlow: THREE.IUniform<number> = { value: 0 };
   private t = 0;
   /** The picture's shift (a VIEW: 1 the title's, 0 the car in the middle, negative to the left), and its slide. */
   private shift = 0;
@@ -245,7 +256,11 @@ export class GarageScene {
     this.camera.position.set(r * Math.sin(a), CAM.h * s.h, r * Math.cos(a));
     this.camera.lookAt(0, CAM.look, 0);
     (this.bokeh.uniforms as { focus: { value: number } }).focus.value = this.camera.position.distanceTo(new THREE.Vector3(0, CAM.look, 0));
-    if (this.car) this.reflections.update(this.renderer, this.scene, this.car.position, Math.round(6 / REFLECTION.ownEvery), this.car); // (as the player's car in the race)
+    if (this.car) {
+      this.stripGlow.value = LIGHTS_GLOW;
+      this.reflections.update(this.renderer, this.scene, this.car.position, Math.round(6 / REFLECTION.ownEvery), this.car); // (as the player's car in the race)
+      this.stripGlow.value = 0;
+    }
     this.composer.render();
   }
 
@@ -369,7 +384,9 @@ export class GarageScene {
     const width = FAR * arc;
     const height = width / (21 / 9);
     const geo = new THREE.CylinderGeometry(FAR, FAR, height, 48, 1, true, Math.PI - arc / 2, arc);
-    const strip = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false }));
+    const seen = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false });
+    lightsGlowing(seen, this.stripGlow); // (its lights as bright as those behind - only in the reflections' map)
+    const strip = new THREE.Mesh(geo, seen);
     // The city's foot (70% down the picture) a little under the camera's eye level (at it, the city sat high above the car).
     strip.position.y = CAM.h - FAR * Math.tan((CITY_DIP * Math.PI) / 180) + height * (0.7 - 0.5);
     strip.scale.x = -1; // seen from inside: the picture the right way round
@@ -384,17 +401,8 @@ export class GarageScene {
     const round = tex.clone();
     round.wrapS = THREE.MirroredRepeatWrapping;
     round.repeat.x = rest / arc;
-    // Its lights as bright as lights (the picture's brightest - the city's lights - made LIGHTS_GLOW times as bright:
-    // a picture's light only as bright as white, in the paint's few percent of reflection, lost; the sky left as it is).
     const lit = new THREE.MeshBasicMaterial({ map: round, side: THREE.DoubleSide, fog: false });
-    lit.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        float lightness = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-        diffuseColor.rgb *= 1.0 + ${LIGHTS_GLOW.toFixed(1)} * smoothstep(0.45, 0.85, lightness);`,
-      );
-    };
+    lightsGlowing(lit, { value: LIGHTS_GLOW });
     const behind = new THREE.Mesh(new THREE.CylinderGeometry(FAR, FAR, height, 96, 1, true, Math.PI + arc / 2, rest), lit);
     behind.position.y = strip.position.y;
     behind.scale.x = -1;
@@ -402,6 +410,25 @@ export class GarageScene {
     behind.layers.set(REFLECTED_ONLY_LAYER);
     this.scene.add(behind);
   }
+}
+
+/**
+ * The picture's lights (its brightest - the city's) made `glow` times as bright again: a picture's light only as
+ * bright as white, in the paint's few percent of reflection, lost; the sky left as it is.
+ */
+function lightsGlowing(m: THREE.MeshBasicMaterial, glow: THREE.IUniform<number>): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.lightsGlow = glow;
+    shader.fragmentShader =
+      'uniform float lightsGlow;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float lightness = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb *= 1.0 + lightsGlow * smoothstep(0.45, 0.85, lightness);`,
+      );
+  };
+  m.customProgramCacheKey = () => 'lightsGlowing';
 }
 
 /** The mirrored scene, smeared down the screen (as a wet road's reflections are), stronger in the wet patches and at grazing angles. */
