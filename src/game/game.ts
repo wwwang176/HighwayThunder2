@@ -231,6 +231,9 @@ export class Game {
   private ownOwed = 0;
   private readonly othersOwed = new Map<CarReflections, number>();
   private othersDue = 0;
+  /** Every reflecting car's map to be drawn whole this frame (an intro's cut: the cars elsewhere, or seen close); the intro's shot last frame. */
+  private reflectAllNow = false;
+  private introShot = -1;
   private flares!: LightFlares;
   readonly npcBeams = new NpcBeams();
   /** The police light bars' red and blue on the ground (all but the nearest's: its real light). */
@@ -838,6 +841,7 @@ export class Game {
     store.setItem(key, JSON.stringify(next.bag));
     this.intro = new Intro(next.kind, { camera: this.camera, player: this.player, rivals: this.rivals.list.map((r) => r.car), chase: this.rig.params, road: mountain ? this.roadLine : undefined });
     this.introOn = true;
+    this.introShot = -1;
     this.overlay.show(true);
   }
 
@@ -2090,6 +2094,11 @@ export class Game {
     // shot, the chase camera after it.
     if (this.introOn) {
       const over = this.intro!.step(play);
+      // (a cut - and its first shot: the maps drawn whole at once, not caught up with over the next second or so,
+      // the rivals' a face every few frames)
+      const shot = this.intro!.shotIndex;
+      if (shot !== this.introShot && !over) this.reflectAllNow = true;
+      this.introShot = shot;
       // (the cars drawn drifting through a bend: their rear tyres' smoke and marks - keys 60 on, clear of the cars'
       // own; a trail not drawn on this frame ended, as a tyre stopping sliding)
       const marked = this.introMarks;
@@ -2295,6 +2304,16 @@ export class Game {
     this.reflections.adopt(this.player.mesh, true);
     this.reflections.adopt(this.scene);
     const P = REFLECTION;
+    if (this.reflectAllNow) {
+      // (an intro's cut: every map whole now - the frame's cost hidden by the cut; their shares started afresh)
+      this.reflectAllNow = false;
+      this.reflections.redraw(this.renderer, this.scene, this.player.mesh.position, this.player.mesh);
+      for (const [r, car] of near) r.redraw(this.renderer, this.scene, car.position, car);
+      this.ownOwed = 0;
+      for (const [r] of near) this.othersOwed.set(r, 0);
+      this.othersDue = 0;
+      return;
+    }
     // (each owed its share of faces a frame, drawn as whole ones come due; no more than a map's owed - none piled up)
     const share = (every: number) => 6 / Math.max(1, every);
     this.ownOwed = Math.min(6, this.ownOwed + share(P.ownEvery));
