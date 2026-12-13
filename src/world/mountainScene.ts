@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeFlareMaterial } from '../render/lightFlares';
+import { leaveOutOfReflections } from '../render/carReflections';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
 import { insideReach, MOUNTAIN, roadEdges } from '../road/mountain';
 import { groundAt, rolling, TERRAIN, terrainOf, type Terrain } from '../road/terrain';
@@ -881,7 +882,9 @@ export class MountainScene implements Scenery {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.far.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xc8d2ea, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 })));
+    const stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xc8d2ea, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 }));
+    this.far.add(stars);
+    leaveOutOfReflections(stars); // (too faint to see in the cars' glass; blocks in their low-res map)
     const moon = new THREE.Mesh(new THREE.CircleGeometry(38, 32), new THREE.MeshBasicMaterial({ color: 0xe8ecf6, fog: false }));
     const dir = new THREE.Vector3(-300, 400, 150).normalize();
     moon.position.copy(dir.multiplyScalar(1700));

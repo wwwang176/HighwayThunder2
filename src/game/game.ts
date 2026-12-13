@@ -9,7 +9,7 @@ import { POST, PostFx } from '../render/postFx';
 import { blurAmount, blurMask as emptyBlurMask, MASK_POINTS, motionCenter, type BlurMask } from '../render/speedBlur';
 import { BlurMaskView } from '../debug/blurMaskView';
 import { flameTextures } from '../render/exhaustFlames';
-import { HEADLIGHTS } from '../vehicles/headlight';
+import { HEADLIGHTS, setShadow } from '../vehicles/headlight';
 import { BodyInstances } from '../render/bodyInstances';
 import type { Plan } from '../ai/planner';
 import type GUI from 'lil-gui';
@@ -35,7 +35,8 @@ import { TrafficSim } from '../traffic/trafficAI';
 import { DEFAULT_SPACING, Occupant } from '../traffic/spawner';
 import { TRAFFIC_PLAN_EVERY, TrafficFocus, TrafficWorld } from '../sim/trafficWorld';
 import { wakers } from '../traffic/wake';
-import { pixelRatioFor, readQuality } from '../render/quality';
+import { pixelRatioFor } from '../render/quality';
+import { applyGraphics, graphicsOf, readGraphics, SHADOW_MAP, type Graphics } from '../render/graphics';
 import { Driver, selfStateOf } from '../ai/driver';
 import type { TrafficBox } from '../ai/sensors';
 import { laneCenter, lanesOccupied, surfaceGrip } from '../road/coords';
@@ -61,6 +62,8 @@ import { FinishShow } from './finishShow';
 
 /** A car type by id (the supercar for an id no longer known). */
 const specOf = (id: string): CarSpec => CARS[id] ?? STREET_RACER;
+/** A car's reflection and the car (its body: where the map is drawn from, hidden as it is). */
+type Reflecting = [CarReflections, THREE.Object3D];
 /** Rivals on the mountain road (the garage's cap too). */
 const MOUNTAIN_RIVALS = COURSE_RIVALS.mountain;
 /** The mountain road: the player's lane (d), where its grid is (s); below the road this far, a car has fallen off (put back). */
@@ -108,6 +111,7 @@ import type { EarPose } from '../audio/pan';
 import { engineOf, type EngineKind } from '../audio/engineCatalog';
 import type { SirenSource } from '../audio/sound';
 import { trafficEngine, type TrafficGearing } from '../audio/spatial';
+import { CarReflections, REFLECTION } from '../render/carReflections';
 
 /** The rivals' colours, for the HUD. */
 const RIVAL_CSS = RIVAL_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -216,9 +220,17 @@ const INTRO_BAG_KEY = 'ht2.introBag';
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
-  /** The picture's quality (render/quality: the settings' pixel ratio). */
-  private quality = readQuality();
+  /** The graphics settings in effect (render/graphics: the settings' Graphics page). */
+  private graphics = graphicsOf(readGraphics());
   private readonly post: PostFx;
+  /** The cars' reflections of what is round the player (render/carReflections). */
+  readonly reflections = new CarReflections();
+  /** The rivals' and police cars' own (reflectOthers). */
+  readonly othersReflect = new Map<PlayerCar, CarReflections>();
+  /** The faces owed (reflect): the player's map's; each other racer's; the others' together, to be drawn this frame. */
+  private ownOwed = 0;
+  private readonly othersOwed = new Map<CarReflections, number>();
+  private othersDue = 0;
   private flares!: LightFlares;
   readonly npcBeams = new NpcBeams();
   /** The police light bars' red and blue on the ground (all but the nearest's: its real light). */
@@ -410,10 +422,10 @@ export class Game {
     physics.timestep = PHYSICS_DT;
     // (No antialiasing of its own: the picture's edges are smoothed in render/postFx.)
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(pixelRatioFor(this.quality, devicePixelRatio));
+    this.renderer.setPixelRatio(pixelRatioFor(this.graphics.resolution, devicePixelRatio));
     // Night: lights glow through flare sprites (steady however far), and through a gentle
-    // bloom over them (render/postFx: only what is brighter than white). Only the player's
-    // headlights cast shadows (needed for their low-beam cookie).
+    // bloom over them (render/postFx: only what is brighter than white). The headlights' shadows
+    // (the player's, the rivals' near ones) as the graphics setting says: applyShadows.
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -444,7 +456,8 @@ export class Game {
     // The course to start on: the one picked last (main.ts; ?skidpad the practice ground).
     this.useCourse(opts.skidpad ? 'skidpad' : opts.mountain ? 'mountain' : 'highway');
     this.settings = new SettingsPopup(uiRoot, this.pad);
-    this.settings.onQuality = (pr) => this.setQuality(pr);
+    this.settings.onGraphics = (g) => this.setGraphics(g);
+    this.setGraphics(this.graphics);
     this.settings.onVolumes = (v) => this.setVolumes(v);
     this.setVolumes(loadVolumes(store));
     this.garage = new Garage(uiRoot, RIVAL_COLORS, (cars) => {
@@ -680,15 +693,24 @@ export class Game {
     this.music.muted = v.muted;
   }
 
-  /** The picture's quality (render/quality: the settings' pixel ratio), kept; drawn at it from now on. */
-  setQuality(pixelRatio: number): void {
-    this.quality = pixelRatio;
+  /** The graphics settings taken (the settings' OK; and at the start): the resolution, the shadows, the rest render's (applyGraphics). */
+  setGraphics(g: Graphics): void {
+    this.graphics = g;
+    applyGraphics(g);
+    this.applyShadows();
     this.resize();
+  }
+
+  /** The headlights' shadows as the setting says: the player's (off: none), the rivals' near lamps' (high, mid). */
+  private applyShadows(): void {
+    const level = this.graphics.shadows;
+    for (const l of this.player.headlights) setShadow(l, level !== 'off', SHADOW_MAP[level]);
+    this.rivalLights.setShadows(level === 'high' || level === 'mid', SHADOW_MAP[level]);
   }
 
   private resize(): void {
     // (Its screen's ratio too: moved onto another screen, a level it can't show there is drawn as its finest.)
-    this.renderer.setPixelRatio(pixelRatioFor(this.quality, devicePixelRatio));
+    this.renderer.setPixelRatio(pixelRatioFor(this.graphics.resolution, devicePixelRatio));
     this.renderer.setSize(innerWidth, innerHeight);
     this.post.setSize(innerWidth, innerHeight);
     this.smoke.setView(this.renderer.getDrawingBufferSize(RESIZE_V).y);
@@ -882,6 +904,7 @@ export class Game {
       this.player = new PlayerCar(this.physics, this.scene, { spec: specOf(cars.player), livery: cars.paint[cars.player] });
       this.player.surfaceGrip = surfaceGrip;
       this.player.road = this.roadLine;
+      this.applyShadows(); // (its headlights new)
       const shown = !this.gui._hidden;
       this.gui.destroy();
       this.gui = createTuningPanel(this.player.params, this.rig.params, this.trafficSettings, this.aiSettings);
@@ -2181,8 +2204,9 @@ export class Game {
     for (const r of this.rivals.list) this.gate.pass(r.index, r.car.lead, r.car.d);
     this.gate.update(play, this.camera.position);
     this.speedBlur(play, look);
-    // The traffic's bodies, those in this frame's view (the camera placed).
-    this.bodies.begin(this.camera, this.shadowLights()); // (the lights casting shadows)
+    // The traffic's bodies, those in this frame's view (the camera placed), and those round the player (in its
+    // reflections: beside it, behind it).
+    this.bodies.begin(this.camera, this.shadowLights(), this.reflections.carsRound(this.player.mesh.position)); // (the lights casting shadows)
     for (const npc of this.npcs.values()) npc.addBodies(this.bodies);
     this.player.addWheels(this.bodies);
     for (const r of this.rivals.list) r.car.addWheels(this.bodies);
@@ -2251,6 +2275,70 @@ export class Game {
     const h = this.renderer.domElement.height;
     updateFlareScale(this.flares.material, this.camera, h);
     updateFlareScale(this.road.lampFlareMaterial, this.camera, h);
-    if (draw) this.post.render();
+    if (draw) {
+      this.reflect();
+      this.post.render();
+    }
+  }
+
+  /**
+   * The cars' reflections: the player's map, and the rivals' and police cars' each its own, of what is round it -
+   * theirs only within REFLECTION.othersWithin of the player (further, none: too small to see). Each drawn whole
+   * every so many frames, its faces spread over them (the user's call - by frames, a share of the game's rate): the
+   * player's most often (ownEvery), then the nearest racer's, the second nearest's, the rest's.
+   */
+  private reflect(): void {
+    if (!REFLECTION.on) return; // (off - the graphics setting: its copies without the map, nothing to adopt or draw)
+    // (the others adopted first: their parts theirs, not the player's; then the traffic round the player the
+    // player's: those in the scene now - the traffic's come and go)
+    const near = this.reflectOthers();
+    this.reflections.adopt(this.player.mesh, true);
+    this.reflections.adopt(this.scene);
+    const P = REFLECTION;
+    // (each owed its share of faces a frame, drawn as whole ones come due; no more than a map's owed - none piled up)
+    const share = (every: number) => 6 / Math.max(1, every);
+    this.ownOwed = Math.min(6, this.ownOwed + share(P.ownEvery));
+    this.ownOwed -= this.reflections.update(this.renderer, this.scene, this.player.mesh.position, Math.floor(this.ownOwed), this.player.mesh);
+    // The others' faces one at a time to the one most owed, as many as their shares together come to (about one a
+    // frame: no frame drawing several racers' at once).
+    let shares = 0;
+    near.forEach(([r], i) => {
+      const s = share(i === 0 ? P.nearestEvery : i === 1 ? P.secondEvery : P.restEvery);
+      this.othersOwed.set(r, Math.min(6, (this.othersOwed.get(r) ?? 0) + s));
+      shares += s;
+    });
+    this.othersDue = near.length ? Math.min(6, this.othersDue + shares) : 0;
+    while (this.othersDue >= 1) {
+      let most: Reflecting | null = null;
+      for (const e of near) if (!most || this.othersOwed.get(e[0])! > this.othersOwed.get(most[0])!) most = e;
+      const [r, car] = most!;
+      this.othersOwed.set(r, this.othersOwed.get(r)! - 1);
+      this.othersDue -= 1;
+      r.update(this.renderer, this.scene, car.position, 1, car);
+    }
+    for (const [r] of near) r.follow(); // (each car's map turned with it since it was drawn)
+  }
+
+  /** The rivals' and police cars' reflections kept (made, let go, on near the player, off further): those on, nearest first. */
+  private reflectOthers(): Reflecting[] {
+    const cars = [...this.rivals.list.map((r) => r.car), ...(this.police?.list ?? []).map((p) => p.car)];
+    for (const [car, r] of this.othersReflect) {
+      if (cars.includes(car)) continue;
+      r.dispose();
+      this.othersReflect.delete(car);
+      this.othersOwed.delete(r);
+    }
+    const near: [Reflecting, number][] = [];
+    for (const car of cars) {
+      let r = this.othersReflect.get(car);
+      if (!r) this.othersReflect.set(car, (r = new CarReflections()));
+      r.adopt(car.mesh, true);
+      const d = car.mesh.position.distanceTo(this.player.mesh.position);
+      const on = d < REFLECTION.othersWithin;
+      r.setActive(on);
+      if (on) near.push([[r, car.mesh], d]);
+      else this.othersOwed.delete(r);
+    }
+    return near.sort((a, b) => a[1] - b[1]).map(([e]) => e);
   }
 }

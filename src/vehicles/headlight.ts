@@ -292,6 +292,20 @@ export function lowBeamCookie(size = 256, soft = EDGE): THREE.CanvasTexture {
 export const HEADLIGHT_SHADOW = { near: 1, far: 120, offset: 0.03, at: 30, normalBias: 0.02 };
 
 /**
+ * A lamp's shadow on or off, its map `size` px (the graphics setting: render/graphics). Changed, its map made anew
+ * at the next render; on or off, every lit material's shaders changed (three: the lights' state) - a setting's
+ * change, not each frame.
+ */
+export function setShadow(l: THREE.SpotLight, on: boolean, size: number): void {
+  l.castShadow = on;
+  if (l.shadow.mapSize.x === size && on) return;
+  l.shadow.mapSize.set(size, size);
+  // (off: its map let go too - not held on to unused; three makes it again when on)
+  l.shadow.map?.dispose();
+  l.shadow.map = null;
+}
+
+/**
  * One low-beam headlamp: a spot light shaped as a low beam in the shaders (its decay HEADLIGHT_DECAY:
  * installLowBeamShader), casting shadows - the car ahead throws a shadow into your beam (a rival's lamp casts
  * them only near the player: Rivals.headlights). See HEADLIGHT_SHADOW.

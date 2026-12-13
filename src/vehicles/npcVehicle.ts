@@ -111,7 +111,7 @@ const NPC_WHEEL = 'npc-wheel';
 let wheelModel: THREE.Mesh | null = null;
 function npcWheel(): THREE.Mesh {
   if (!wheelModel) {
-    wheelModel = new THREE.Mesh(unitWheelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+    wheelModel = new THREE.Mesh(unitWheelGeometry(), new THREE.MeshStandardMaterial({ name: 'npc_wheel', vertexColors: true, roughness: 0.8 }));
     wheelModel.castShadow = true;
   }
   return wheelModel;

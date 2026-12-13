@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRAKE3_OFF, BRAKE_DIM, BRAKE_ON, type VehicleLights } from '../vehicles/models';
+import { leaveOutOfReflections } from './carReflections';
 import { GLOW_ATTRIBUTE, glowMaterial, type GlowKind } from './heatGlow';
 import { depthSide, isPlain, plainGeometry, plainMaterial, shadowGeometry, shadowMaterial, SHADOW_LAYER, type Part } from './plainParts';
 
@@ -9,6 +10,8 @@ export { SHADOW_LAYER };
 export const SEEN = 1;
 export const CASTS = 2;
 
+/** A vehicle's small parts' materials (wheels, tyres, brakes, calipers): not in the cars' reflections. */
+const SMALL_PART = /^(tyre|wheel_|caliper|npc_wheel)/;
 const AT = new THREE.Matrix4();
 const SPHERE = new THREE.Sphere();
 const IDENTITY = new THREE.Matrix4();
@@ -54,6 +57,8 @@ export class BodyInstances {
   private readonly frustum = new THREE.Frustum();
   private readonly lightFrusta: THREE.Frustum[] = [];
   private cull = false;
+  /** Drawn too, out of the view: those within this (the cars round the player, in its reflections). */
+  private near: THREE.Sphere | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -62,11 +67,13 @@ export class BodyInstances {
 
   /**
    * Start a frame; with a camera, vehicles out of its view are left out. Vehicles cast shadows only for
-   * `shadowLights` (their shadow cameras made to see SHADOW_LAYER), where those reach.
+   * `shadowLights` (their shadow cameras made to see SHADOW_LAYER), where those reach. `near`: those within it drawn
+   * too, in view or not (seen in the player car's reflections - carReflections).
    */
-  begin(camera?: THREE.Camera, shadowLights: THREE.SpotLight[] = []): void {
+  begin(camera?: THREE.Camera, shadowLights: THREE.SpotLight[] = [], near: THREE.Sphere | null = null): void {
     for (const p of this.pools.values()) p.n = 0;
     this.cull = !!camera;
+    this.near = near;
     if (camera) {
       camera.updateMatrixWorld();
       AT.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -95,7 +102,7 @@ export class BodyInstances {
     let casts: boolean;
     if (as === undefined) {
       SPHERE.copy(t.bounds).applyMatrix4(matrix);
-      seen = !this.cull || this.frustum.intersectsSphere(SPHERE);
+      seen = !this.cull || this.frustum.intersectsSphere(SPHERE) || !!this.near?.intersectsSphere(SPHERE);
       casts = false;
       for (const f of this.lightFrusta) if (f.intersectsSphere(SPHERE)) { casts = true; break; }
     } else {
@@ -223,6 +230,8 @@ export class BodyInstances {
     if (shadow) mesh.layers.set(SHADOW_LAYER);
     mesh.frustumCulled = false; // (culled by vehicle in add)
     mesh.visible = false;
+    // (a vehicle's small parts - wheels, calipers, lamps' lenses - not in the cars' reflections: its body is)
+    if ((material as THREE.MeshBasicMaterial).isMeshBasicMaterial || SMALL_PART.test(material.name)) leaveOutOfReflections(mesh);
     return mesh;
   }
 
