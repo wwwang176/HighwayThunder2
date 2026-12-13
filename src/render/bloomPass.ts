@@ -5,6 +5,15 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 /** The most source pixels across (and down) one bright-pass pixel takes in: a bloom at an eighth of the screen. */
 const MOST_STEPS = 8;
 
+/**
+ * What one pixel gives the glow at most: `times` the threshold (its colour kept; 0: all of it). The glow's widest
+ * blurs reach out with a share of each pixel's light, so a tiny glint 50 times the threshold (a rival's headlights
+ * off the player's wing, a wet patch) spread a disc as wide as a whole lamp's; held to 16 times it, a small bright
+ * spot glows small (a little haze kept: at 4 times, none), a large one (many pixels) still wide. Every bloom's (the
+ * race's, the garage's: each times its own threshold). Mutable: read every frame.
+ */
+export const BLOOM_CAP = { times: 16 };
+
 const pickShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -12,6 +21,7 @@ const pickShader = {
     steps: { value: new THREE.Vector2(1, 1) },
     threshold: { value: 1 },
     smoothWidth: { value: 0.01 },
+    cap: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -25,6 +35,7 @@ const pickShader = {
     uniform vec2 steps;
     uniform float threshold;
     uniform float smoothWidth;
+    uniform float cap;
     varying vec2 vUv;
     void main() {
       vec4 sum = vec4(0.0);
@@ -35,6 +46,7 @@ const pickShader = {
           if (float(i) >= steps.x) break;
           vec4 c = texture2D(tDiffuse, origin + vec2(float(i), float(j)) * texel);
           float v = dot(c.rgb, vec3(0.2126729, 0.7151522, 0.0721750)); // (three's luminance, as its own bright pass)
+          if (cap > 0.0 && v > cap) c.rgb *= cap / v; // (BLOOM_CAP)
           sum += c * smoothstep(threshold, threshold + smoothWidth, v);
         }
       }
@@ -102,6 +114,7 @@ export class FullResBloomPass extends UnrealBloomPass {
       Math.min(MOST_STEPS, Math.max(1, Math.round(readBuffer.height / this.picked.height))),
     );
     u.threshold.value = this.threshold;
+    u.cap.value = BLOOM_CAP.times * this.threshold;
     renderer.setRenderTarget(this.picked);
     this.quad.render(renderer);
     const threshold = this.threshold;

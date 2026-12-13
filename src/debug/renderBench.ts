@@ -15,10 +15,17 @@ import type { PlayerCar } from '../vehicles/playerCar';
  *
  * Scenes: 'typical' - the grid as the race sets it up (its traffic as spawned), the police lit where they wait;
  * 'extreme' - every traffic model in every paint job (the containers in each box colour) lined up ahead, the rivals
- * and the police right in front.
+ * and the police right in front; 'lookBack' - the player looking back (C) at one rival `behind` m back in `lane`
+ * (its headlights on the asphalt's wet patches), no traffic, no police, the other rivals far ahead: a glare checked on
+ * the same picture before and after a change.
  */
 export interface BenchOptions {
-  scene?: 'typical' | 'extreme';
+  scene?: 'typical' | 'extreme' | 'lookBack';
+  /** lookBack: the rival this many m behind the player (60), in this lane (0..3; the player's: LOOK_LANE). */
+  behind?: number;
+  lane?: number;
+  /** lookBack: the rivals in turn put [m behind, lane] each (up to MAX_RIVALS; the rest far ahead) - over behind/lane. */
+  pack?: [number, number][];
   /** Frames timed (after `warm` untimed ones). */
   frames?: number;
   warm?: number;
@@ -39,6 +46,8 @@ export interface BenchResult {
   programs: number;
   /** The picture's FNV-1a hash (equal pictures: equal hashes), and the picture itself when asked. */
   hash: string;
+  /** Its pixels near white (r + g + b over BRIGHT): how much of it a glare washes out. */
+  bright: number;
   pixels?: string;
 }
 
@@ -59,7 +68,7 @@ interface Inside {
   player: PlayerCar;
   rivals: { list: { car: PlayerCar }[] };
   police: { triggered: boolean; flashTime: number; list: { car: PlayerCar; state: string }[] } | null;
-  rig: { snap(): void };
+  rig: { snap(): void; update(...a: unknown[]): void };
   helicopter: { update(play: number, on: boolean, targets: unknown[], player: boolean, place: unknown, camera: THREE.Camera): void } | null;
   heliPlace: unknown;
   camera: THREE.Camera;
@@ -83,6 +92,12 @@ const RACE: CarSelection = {
 /** Where the player stands in the extreme scene (m down the road: on its straight start), its lane. */
 const AT_S = 30;
 const AT_LANE = 1;
+/** The lookBack scene's race (the user's: clear, no police), where the player stands (m down the road), its lane. */
+const LOOK_RACE: CarSelection = { ...RACE, rivals: ['jdm', 'muscle-car', 'street-racer', 'jdm', 'muscle-car'], police: false };
+const LOOK_S = 400;
+const LOOK_LANE = 1;
+/** A pixel counted bright (BenchResult.bright): its r + g + b over this (of 765). */
+const BRIGHT = 720;
 /** The police's flashing held at a moment both halves of a bar are seen lit over a cycle (still while paused). */
 const FLASH_AT = 0.05;
 /** s the helicopter is flown in for (in steps of 1/60 s) before the frame is still. */
@@ -141,6 +156,17 @@ function stageExtreme(g: Inside): void {
   g.player.resetAt(AT_S, laneCenter(AT_LANE), 0);
 }
 
+/** The lookBack scene: no traffic, the player at LOOK_S, the rivals of `pack` [m behind, lane] each, the rest far ahead. */
+function stageLookBack(g: Inside, pack: [number, number][]): void {
+  g.trafficWorld.dispose();
+  g.player.resetAt(LOOK_S, laneCenter(LOOK_LANE), 0);
+  g.rivals.list.forEach((r, i) => {
+    const at = pack[i];
+    if (at) r.car.resetAt(LOOK_S - at[0], laneCenter(at[1]), 0);
+    else r.car.resetAt(LOOK_S + 600 + 10 * i, laneCenter(i % 4), 0);
+  });
+}
+
 /** The police's lights on (the chase on), held still mid-flash; the helicopter flown in over the player. */
 function lightUp(g: Inside): void {
   const police = g.police;
@@ -192,11 +218,12 @@ export async function renderBench(game: Game, opts: BenchOptions = {}): Promise<
       }
       Object.getPrototypeOf(this).frame.call(this, dt);
     };
-    g.startRace({ ...RACE }, true);
+    g.startRace({ ...(scene === 'lookBack' ? LOOK_RACE : RACE) }, true);
     await until(() => g.flow.phase === 'paused', 60000); // (the world still: no physics, no AI - play 0, every animation held)
     if (scene === 'extreme') stageExtreme(g);
+    else if (scene === 'lookBack') stageLookBack(g, opts.pack ?? [[opts.behind ?? 60, opts.lane ?? LOOK_LANE]]);
     else g.player.resetAt(g.player.s, g.player.d, 0);
-    lightUp(g);
+    if (scene !== 'lookBack') lightUp(g);
     g.rig.snap();
   } finally {
     Math.random = random;
@@ -204,6 +231,21 @@ export async function renderBench(game: Game, opts: BenchOptions = {}): Promise<
     g.freeze = freeze;
   }
 
+  // lookBack: the camera looking back as C does (paused, the game looks ahead: no look held) - till the picture is read.
+  const rig = g.rig;
+  if (scene === 'lookBack') {
+    const update = Object.getPrototypeOf(rig).update as (...a: unknown[]) => void;
+    rig.update = (...a: unknown[]) => update.call(rig, ...a.slice(0, 6), 'back');
+  }
+  try {
+    return await timeAndRead(g, scene, opts);
+  } finally {
+    delete (rig as Partial<Inside['rig']>).update; // (the class's own again)
+  }
+}
+
+/** The bench's frames timed as the game draws them, then its picture read back. */
+async function timeAndRead(g: Inside, scene: string, opts: BenchOptions): Promise<BenchResult> {
   // Timed as the game draws them (its own loop, each frame's render).
   const r = g.renderer;
   const times: number[] = [];
@@ -244,6 +286,8 @@ export async function renderBench(game: Game, opts: BenchOptions = {}): Promise<
     }),
   );
 
+  let bright = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > BRIGHT) bright++;
   const sorted = [...times].sort((a, b) => a - b);
   const q = (f: number) => +sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))].toFixed(3);
   return {
@@ -255,6 +299,7 @@ export async function renderBench(game: Game, opts: BenchOptions = {}): Promise<
     triangles: Math.round(triangles / times.length),
     programs: r.info.programs?.length ?? 0,
     hash: fnv(px),
+    bright,
     pixels: opts.shot ? base64(px) : undefined,
   };
 }
