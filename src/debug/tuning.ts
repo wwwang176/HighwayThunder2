@@ -80,6 +80,8 @@ export function createTuningPanel(car: CarParams, camera: CameraParams, traffic:
   // (.listen: the graphics setting changes these too - render/graphics)
   rf.add(REFLECTION, 'on').name('開啟').onChange(retuneReflections).listen();
   rf.add(REFLECTION, 'strength', 0, 3, 0.05).name('反射強度').onChange(retuneReflections);
+  rf.add(REFLECTION, 'windows', 1, 10, 0.5).name('反射裡的窗戶亮度 ×');
+  rf.add(REFLECTION, 'stretch', 1, 6, 0.5).name('反射地平線以上拉長 ×').onChange(retuneReflections);
   rf.add(REFLECTION, 'clearcoat', 0, 1, 0.05).name('車漆亮光漆層').onChange(retuneReflections);
   rf.add(REFLECTION, 'clearcoatRoughness', 0, 0.5, 0.01).name('亮光漆粗糙度（0 = 鏡面）').onChange(retuneReflections);
   rf.add(REFLECTION, 'size', [64, 128, 256, 512]).name('反射貼圖解析度 px').onChange(retuneReflections).listen();

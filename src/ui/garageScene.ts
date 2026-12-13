@@ -86,7 +86,7 @@ export class GarageScene {
   private car: THREE.Object3D | null = null;
   private running = false;
   /** The car's reflections of the lay-by round it (render/carReflections: its own, this renderer's). */
-  private readonly reflections = new CarReflections();
+  private readonly reflections = new CarReflections(REFLECTION, false); // (its backdrop not stretched: carReflections' stretch)
   private t = 0;
   /** The picture's shift (a VIEW: 1 the title's, 0 the car in the middle, negative to the left), and its slide. */
   private shift = 0;
