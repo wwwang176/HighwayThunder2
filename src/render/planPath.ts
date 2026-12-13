@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { KMH } from '../config';
 import { Plan, planAt } from '../ai/planner';
 import { roadToWorld } from '../road/coords';
+import { leaveOutOfReflections } from './carReflections';
 
 /** s between ribbon samples along the plan. */
 const SAMPLE = 0.1;
@@ -93,6 +94,9 @@ export class PlanPath {
     this.dots = new THREE.InstancedMesh(dotGeom, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false }), MAX_DOTS);
     this.dots.frustumCulled = false;
     this.dots.renderOrder = 3;
+    // (drawn for the player to see, not in the world: not in the cars' reflections)
+    for (const r of this.ribbons) leaveOutOfReflections(r.mesh);
+    leaveOutOfReflections(this.dots);
     scene.add(...this.ribbons.map((r) => r.mesh), this.dots);
     this.hide();
   }
