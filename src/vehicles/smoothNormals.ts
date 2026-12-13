@@ -15,6 +15,7 @@ export function smoothNormals(g: THREE.BufferGeometry, creaseDeg: number): THREE
   const cos = Math.cos((creaseDeg * Math.PI) / 180);
   const area = new Float64Array(faces * 3); // (each face's normal, its length twice its area)
   const unit = new Float64Array(faces * 3);
+  const own = flat.getAttribute('normal'); // (the file's)
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   const c = new THREE.Vector3();
@@ -23,6 +24,14 @@ export function smoothNormals(g: THREE.BufferGeometry, creaseDeg: number): THREE
     b.fromBufferAttribute(pos, 3 * f + 1).sub(a);
     c.fromBufferAttribute(pos, 3 * f + 2).sub(a);
     b.cross(c);
+    // Facing the way the file's normals have it, whatever its corners' order: every car's paint has a few faces
+    // wound backwards (the jdm's 23 - one on its roof), drawn right by the file's normals, but by their winding
+    // facing in - dark, and kept out of their neighbours' blend.
+    if (own) {
+      let d = 0;
+      for (let k = 3 * f; k < 3 * f + 3; k++) d += b.x * own.getX(k) + b.y * own.getY(k) + b.z * own.getZ(k);
+      if (d < 0) b.negate();
+    }
     area.set([b.x, b.y, b.z], 3 * f);
     const l = b.length() || 1;
     unit.set([b.x / l, b.y / l, b.z / l], 3 * f);
@@ -36,8 +45,7 @@ export function smoothNormals(g: THREE.BufferGeometry, creaseDeg: number): THREE
     if (list) list.push(i);
     else at.set(k, [i]);
   }
-  const normal = new Float32Array(pos.count * 3);
-  const own = flat.getAttribute('normal'); // (the file's: a corner of a face of no area keeps its own - see below)
+  const normal = new Float32Array(pos.count * 3); // (a corner of a face of no area keeps the file's - see below)
   for (let i = 0; i < pos.count; i++) {
     const f = Math.floor(i / 3);
     let x = 0;
