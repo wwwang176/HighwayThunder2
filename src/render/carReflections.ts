@@ -62,7 +62,7 @@ export const REFLECTION: ReflectionParams = {
   near: 0.2,
   lift: 0.3,
   othersWithin: 15, // (mid's: graphics.ts REFLECTIONS)
-  carsWithin: 60,
+  carsWithin: 50, // (the user's 2026-12-14, 60 before - and only these now, not every car in the screen's view too)
   lightFromMap: false,
   windows: 3,
   stretch: 3,

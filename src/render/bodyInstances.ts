@@ -9,6 +9,8 @@ export { SHADOW_LAYER };
 /** How BodyInstances.add drew a vehicle: in view, casting a shadow (both, either, or 0: not at all). */
 export const SEEN = 1;
 export const CASTS = 2;
+/** ... and within begin's `near` (drawn in the reflections too). */
+export const NEAR = 4;
 
 /** A vehicle's small parts' materials (wheels, tyres, brakes, calipers): not in the cars' reflections (a pool of them merged: plainPool). */
 const SMALL_PART = /^(tyre|wheel_|caliper|npc_wheel)/;
@@ -20,6 +22,8 @@ const IDENTITY = new THREE.Matrix4();
 interface Pool {
   mesh: THREE.InstancedMesh;
   n: number;
+  /** Of those, the first so many within begin's `near` (kept first: the reflections draw only them - reflected). */
+  near: number;
   /** A glowing part's (render/heatGlow): each instance's glow. */
   glow?: THREE.InstancedBufferAttribute;
 }
@@ -57,7 +61,7 @@ export class BodyInstances {
   private readonly frustum = new THREE.Frustum();
   private readonly lightFrusta: THREE.Frustum[] = [];
   private cull = false;
-  /** Drawn too, out of the view: those within this (the cars round the player, in its reflections). */
+  /** Drawn too, out of the view: those within this (the cars round the player, in its reflections - only they there). */
   private near: THREE.Sphere | null = null;
 
   constructor(
@@ -71,7 +75,7 @@ export class BodyInstances {
    * too, in view or not (seen in the player car's reflections - carReflections).
    */
   begin(camera?: THREE.Camera, shadowLights: THREE.SpotLight[] = [], near: THREE.Sphere | null = null): void {
-    for (const p of this.pools.values()) p.n = 0;
+    for (const p of this.pools.values()) p.n = p.near = 0;
     this.cull = !!camera;
     this.near = near;
     if (camera) {
@@ -92,22 +96,26 @@ export class BodyInstances {
 
   /**
    * A vehicle of model `key` (its template `root`, the first time) at `matrix`, its lights as `lights`.
-   * How it is drawn (SEEN: in view; CASTS: casting a shadow; 0: not at all). `as`: a part of a vehicle already
-   * added inside its bounds (a wheel) - drawn as that was, not culled itself: what is outside the view or a beam is
-   * not seen there either way. `glow`: its glowing parts' (render/heatGlow; a wheel's hot brake), 0 to 1.
+   * How it is drawn (SEEN: in view; CASTS: casting a shadow; NEAR: in the reflections too; 0: not at all). `as`: a
+   * part of a vehicle already added inside its bounds (a wheel) - drawn as that was, not culled itself: what is
+   * outside the view or a beam is not seen there either way. `glow`: its glowing parts' (render/heatGlow; a wheel's
+   * hot brake), 0 to 1.
    */
   add(key: string, root: THREE.Object3D, matrix: THREE.Matrix4, lights: VehicleLights, as?: number, glow = 0): number {
     const t = this.templates.get(key) ?? this.register(key, root);
     let seen: boolean;
     let casts: boolean;
+    let near: boolean;
     if (as === undefined) {
       SPHERE.copy(t.bounds).applyMatrix4(matrix);
-      seen = !this.cull || this.frustum.intersectsSphere(SPHERE) || !!this.near?.intersectsSphere(SPHERE);
+      near = !!this.near?.intersectsSphere(SPHERE);
+      seen = !this.cull || near || this.frustum.intersectsSphere(SPHERE);
       casts = false;
       for (const f of this.lightFrusta) if (f.intersectsSphere(SPHERE)) { casts = true; break; }
     } else {
       seen = (as & SEEN) !== 0;
       casts = (as & CASTS) !== 0;
+      near = (as & NEAR) !== 0;
     }
     if (!seen && !casts) return 0;
     if (casts) for (const s of t.shadows) this.put(s, matrix, IDENTITY);
@@ -117,9 +125,22 @@ export class BodyInstances {
     const right = lights.right.length > 0 && lights.right[0].visible;
     for (const p of t.pieces) {
       if ((p.role === 'L' && !left) || (p.role === 'R' && !right)) continue;
-      this.put((p.role === 'B' || p.role === 'C') && braking ? p.on! : p.pool, matrix, p.local, glow);
+      this.put((p.role === 'B' || p.role === 'C') && braking ? p.on! : p.pool, matrix, p.local, glow, near);
     }
-    return (seen ? SEEN : 0) | (casts ? CASTS : 0);
+    return SEEN | (casts ? CASTS : 0) | (near ? NEAR : 0);
+  }
+
+  /**
+   * The reflections being drawn (on) or the screen (off): with them, only the vehicles within begin's `near` - not
+   * every one in the screen's view too, each kind of part a draw in every one of a map's faces (~30 a face; far ones
+   * a dot or two in a 256 px face). Between end and the drawing.
+   */
+  reflected(on: boolean): void {
+    for (const p of this.pools.values()) {
+      const n = on ? p.near : p.n;
+      p.mesh.count = n;
+      p.mesh.visible = n > 0;
+    }
   }
 
   end(): void {
@@ -139,10 +160,21 @@ export class BodyInstances {
     }
   }
 
-  private put(pool: Pool, matrix: THREE.Matrix4, local: THREE.Matrix4, glow = 0): void {
+  /** An instance into `pool`; `near` ones kept first (the one in their place moved to the end). */
+  private put(pool: Pool, matrix: THREE.Matrix4, local: THREE.Matrix4, glow = 0, near = false): void {
     if (pool.n === pool.mesh.instanceMatrix.count) this.grow(pool);
-    pool.glow?.setX(pool.n, glow);
-    pool.mesh.setMatrixAt(pool.n++, AT.multiplyMatrices(matrix, local));
+    let at = pool.n++;
+    if (near) {
+      if (pool.near < at) {
+        const m = pool.mesh.instanceMatrix.array;
+        m.copyWithin(at * 16, pool.near * 16, pool.near * 16 + 16);
+        pool.glow?.setX(at, pool.glow.getX(pool.near));
+        at = pool.near;
+      }
+      pool.near++;
+    }
+    pool.glow?.setX(at, glow);
+    pool.mesh.setMatrixAt(at, AT.multiplyMatrices(matrix, local));
   }
 
   private register(key: string, root: THREE.Object3D): Template {
@@ -187,7 +219,7 @@ export class BodyInstances {
     const key = `plain|${side}|` + parts.map((p) => `${p.mesh.geometry.uuid}:${(p.mesh.material as THREE.Material).uuid}:${p.local.elements.join(',')}`).join(';');
     let p = this.pools.get(key);
     if (!p) {
-      p = { mesh: this.make(plainGeometry(parts), plainMaterial(side), false, this.capacity), n: 0 };
+      p = { mesh: this.make(plainGeometry(parts), plainMaterial(side), false, this.capacity), n: 0, near: 0 };
       // (a wheel's rim, spokes, hub, lugs as one: its material unnamed - left out of the reflections as its parts would be)
       if (parts.every((q) => SMALL_PART.test((q.mesh.material as THREE.Material).name))) leaveOutOfReflections(p.mesh);
       this.pools.set(key, p);
@@ -201,7 +233,7 @@ export class BodyInstances {
     const key = `shadow|${side}|` + parts.map((p) => `${p.mesh.geometry.uuid}:${p.local.elements.join(',')}`).join(';');
     let p = this.pools.get(key);
     if (!p) {
-      p = { mesh: this.make(shadowGeometry(parts), shadowMaterial(side), true, this.capacity), n: 0 };
+      p = { mesh: this.make(shadowGeometry(parts), shadowMaterial(side), true, this.capacity), n: 0, near: 0 };
       this.pools.set(key, p);
       this.scene.add(p.mesh);
     }
@@ -217,7 +249,7 @@ export class BodyInstances {
       const mesh = glow
         ? this.make(geometry.clone(), glowMaterial(material, glow), shadow, this.capacity)
         : this.make(geometry, material, shadow, this.capacity);
-      p = { mesh, n: 0, glow: glow ? this.glowOn(mesh) : undefined };
+      p = { mesh, n: 0, near: 0, glow: glow ? this.glowOn(mesh) : undefined };
       this.pools.set(key, p);
       this.scene.add(p.mesh);
     }
