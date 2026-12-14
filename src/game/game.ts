@@ -238,7 +238,11 @@ export class Game {
   readonly npcBeams = new NpcBeams();
   /** The police light bars' red and blue on the ground (all but the nearest's: its real light). */
   private readonly beaconGlow = new BeaconGlow();
-  readonly scene = new THREE.Scene();
+  /**
+   * The world. Its objects placed (their world matrices worked out) once a frame, by render - not by three at each
+   * drawing of it: the main picture, every reflection face (some 3-4 times a frame, each over all its ~900 objects).
+   */
+  readonly scene = Object.assign(new THREE.Scene(), { matrixWorldAutoUpdate: false });
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 3000);
   readonly keyboard = new Keyboard();
   /** A wheel or pad (its buttons pressed as keys onto the keyboard). */
@@ -2290,6 +2294,7 @@ export class Game {
     updateFlareScale(this.flares.material, this.camera, h);
     updateFlareScale(this.road.lampFlareMaterial, this.camera, h);
     if (draw) {
+      this.scene.updateMatrixWorld(); // (once, for every drawing of it below: the scene's own left off - its field)
       this.reflect();
       this.post.render();
     }
