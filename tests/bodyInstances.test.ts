@@ -165,4 +165,24 @@ describe('BodyInstances', () => {
     // front and own both draw back faces: one pool of two boxes; both: double-sided, its own
     expect(sides.map(([m, n]) => [m.shadowSide, n]).sort()).toEqual([[THREE.BackSide, 48], [THREE.DoubleSide, 24]].sort());
   });
+
+  it('the reflections draw only the vehicles within near (kept first), the screen all of them', () => {
+    const scene = new THREE.Scene();
+    const bodies = new BodyInstances(scene);
+    const t = template();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000); // (at 0, looking down -z)
+    bodies.begin(camera, [], new THREE.Sphere(new THREE.Vector3(), 50));
+    const zs = [-120, -20, -200, 30, -10]; // far in view, near, far, near behind, near
+    for (const z of zs) bodies.add('car', t.root, new THREE.Matrix4().makeTranslation(0, 0, z), lights(true, false));
+    bodies.end();
+    const body = plainOf(meshes(scene))!;
+    const zOf = (i: number) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(body.instanceMatrix.array, i * 16)).z;
+    expect(body.count).toBe(5);
+    bodies.reflected(true);
+    expect(body.count).toBe(3);
+    expect([0, 1, 2].map(zOf).sort((a, b) => a - b)).toEqual([-20, -10, 30]);
+    bodies.reflected(false);
+    expect(body.count).toBe(5);
+    expect([3, 4].map(zOf).sort((a, b) => a - b)).toEqual([-200, -120]);
+  });
 });

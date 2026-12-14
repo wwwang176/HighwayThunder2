@@ -2295,7 +2295,9 @@ export class Game {
     updateFlareScale(this.road.lampFlareMaterial, this.camera, h);
     if (draw) {
       this.scene.updateMatrixWorld(); // (once, for every drawing of it below: the scene's own left off - its field)
+      this.bodies.reflected(true); // (the traffic within carsWithin only)
       this.reflect();
+      this.bodies.reflected(false);
       this.post.render();
     }
   }

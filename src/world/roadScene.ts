@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LampPools, type PoolColumn } from '../render/lampPools';
-import { leaveOutOfReflections, REFLECTED_WINDOWS } from '../render/carReflections';
+import { keepHeights, leaveOutOfReflections, REFLECTED_WINDOWS } from '../render/carReflections';
 import { FLARE_AIM, makeFlareMaterial } from '../render/lightFlares';
 import { LANE_COUNT, LANE_WIDTH, LEFT_RAIL_X, MEDIAN_FAR_X, MEDIAN_NEAR_X, ONCOMING_X, RAIL_D, ROAD_HALF_WIDTH } from '../config';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
@@ -1796,10 +1796,15 @@ void main() {
   update(playerS: number, play = 0): void {
     TRAFFIC_TIME.value += play; // (the city's traffic on the race time: still while paused)
     const stripS = Math.floor(playerS / STRIP_PERIOD) * STRIP_PERIOD;
+    const strip = stripS !== this.laidS || stripS !== this.polesAt;
     if (stripS !== this.laidS) this.layout(stripS);
     const cityS = Math.floor(playerS / CITY.period) * CITY.period;
-    if (cityS !== this.cityS) this.layoutCity(cityS);
+    const city = cityS !== this.cityS;
+    if (city) this.layoutCity(cityS);
     if (stripS !== this.polesAt) this.layoutPoles(stripS);
+    // (their heights as laid now, for the reflections)
+    if (strip) keepHeights(this.strip);
+    if (city) keepHeights(this.city);
     WINDOWS.strength.value = NIGHT.windows;
     WINDOWS.lit.value = NIGHT.windowsLit;
     SKY_GLOW_STRENGTH.value = NIGHT.skyGlow;
