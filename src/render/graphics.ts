@@ -104,11 +104,12 @@ function mend(g: Partial<Graphics> | undefined): Graphics {
 
 /**
  * The cars' reflections by level: how big each map, how often drawn (frames), the other racers' too. Mid: the
- * game's as tuned (the player's every 4th frame, the nearest racer's every 24th...); low: the player's only.
+ * game's as tuned (the player's every 4th frame, the nearest racer's every 24th...); low: the player's only. The
+ * other racers' only within 20 m (high) / 15 m (mid) of the player (the user's: 50 before).
  */
 const REFLECTIONS: Record<Exclude<Level, 'off'>, Pick<typeof REFLECTION, 'size' | 'ownEvery' | 'nearestEvery' | 'secondEvery' | 'restEvery' | 'othersWithin'>> = {
-  high: { size: 256, ownEvery: 3, nearestEvery: 12, secondEvery: 24, restEvery: 48, othersWithin: 50 },
-  mid: { size: 256, ownEvery: 4, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 50 },
+  high: { size: 256, ownEvery: 3, nearestEvery: 12, secondEvery: 24, restEvery: 48, othersWithin: 20 },
+  mid: { size: 256, ownEvery: 4, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 15 },
   low: { size: 128, ownEvery: 6, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 0 },
 };
 

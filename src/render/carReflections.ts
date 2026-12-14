@@ -61,7 +61,7 @@ export const REFLECTION: ReflectionParams = {
   clearcoatRoughness: 0.005,
   near: 0.2,
   lift: 0.3,
-  othersWithin: 50,
+  othersWithin: 15, // (mid's: graphics.ts REFLECTIONS)
   carsWithin: 60,
   lightFromMap: false,
   windows: 3,
