@@ -12,7 +12,7 @@ import { type CarParams, DEFAULT_CAR, type DriveInput, steerRange } from '../veh
  */
 export const POLICE_TUNING = { count: 3, wake: 250, lost: 300, playerFirst: 100, notice: 100, parkAhead: 700, viewAhead: 700, bustKmh: 45, grace: 2, bustSeconds: 3 };
 
-/** A guard prediction's horizon (s): at least, at most (the planner's own), and past getting to the police car. */
+/** A guard prediction's horizon (s): at least, at most (the planner's own was 8 s; kept when the racers' went to 6), and past getting to the police car. */
 const GUARD_HORIZON = { least: 2, most: 8, more: 1 };
 
 /**

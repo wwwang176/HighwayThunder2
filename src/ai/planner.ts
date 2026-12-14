@@ -70,14 +70,18 @@ export type AccelTable = [kmh: number, accel: number][];
 /** Full-throttle acceleration (m/s²) at speed `v` (m/s), from the car's table (default: the street racer). */
 export function maxAccel(v: number, table: AccelTable = STREET_RACER.ai.accel): number {
   const kmh = v / KMH;
-  for (let i = 1; i < table.length; i++) {
-    const [k1, a1] = table[i];
-    if (kmh <= k1) {
-      const [k0, a0] = table[i - 1];
-      return a0 + ((a1 - a0) * (kmh - k0)) / (k1 - k0);
-    }
+  const last = table.length - 1;
+  if (last < 1 || !(kmh <= table[last][0])) return table[last][1];
+  // (the first row from the second on at or above kmh, by halving: the planner asks this for every move it weighs -
+  // the tables' rows in order of speed)
+  let lo = 1, hi = last;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (kmh <= table[m][0]) hi = m;
+    else lo = m + 1;
   }
-  return table[table.length - 1][1];
+  const k1 = table[lo][0], a1 = table[lo][1], k0 = table[lo - 1][0], a0 = table[lo - 1][1];
+  return a0 + ((a1 - a0) * (kmh - k0)) / (k1 - k0);
 }
 
 /** Full-brake deceleration (m/s²) at speed `v` (m/s): from the car's table (CarSpec.ai.brake), or PLANNER.hardBrake with none. */

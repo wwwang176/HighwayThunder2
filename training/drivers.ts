@@ -1,6 +1,6 @@
 import { PlannerDriver, type PlanSource } from '../src/ai/plannerDriver';
 import { CourseDriver } from '../src/ai/courseDriver';
-import { COURSE_STATS } from '../src/ai/coursePlanner';
+import { COURSE, COURSE_STATS } from '../src/ai/coursePlanner';
 import { trackerFrom } from '../src/ai/netTracker';
 import type { CarSpec } from '../src/vehicles/cars';
 
@@ -11,6 +11,8 @@ import type { CarSpec } from '../src/vehicles/cars';
  * - course: the same plans followed by a plain pursuit (src/ai/courseDriver.ts), no network.
  */
 export const DRIVER = process.env.DRIVER ?? 'game';
+// COURSE_JSON='{"beam":150}': the course planner's settings changed without editing the code (every sim using these drivers).
+if (process.env.COURSE_JSON) Object.assign(COURSE, JSON.parse(process.env.COURSE_JSON));
 
 export type SimDriver = PlannerDriver | CourseDriver;
 
