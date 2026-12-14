@@ -19,7 +19,12 @@ export const COURSE = {
   fine: 2,
   /** s a step after that (its points' halves filled in): the far end needs less detail. */
   longStep: 0.5,
-  horizon: 8, // s looked ahead
+  /**
+   * s looked ahead. 6 against 8, computed (beam 180): a plan 20.7 -> 15.4 ms; fast onto queues with the free lane two
+   * over taken 36 of 36 (5.5 s: 31, 5 s and less: 24 - into the nearer open lane, then blocked); rollouts from a
+   * recorded police race +0.07 +- 1.19 m in 8 s (4.5 s and less: -1 to -2 m); gaps, standing starts, recovery the same.
+   */
+  horizon: 6,
   sub: 3, // sub-steps a step (moved along and checked)
   /**
    * m/s by which turning about its rear axle (PlanEgo.rearOffset) has faded out: standing, its course leads its nose
