@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { store } from './storage';
-import Stats from 'stats.js';
 import { LightFlares, updateFlareScale } from '../render/lightFlares';
 import { NpcBeams } from '../render/npcBeams';
 import { BeaconGlow } from '../render/beaconGlow';
@@ -41,6 +40,7 @@ import { Driver, selfStateOf } from '../ai/driver';
 import type { TrafficBox } from '../ai/sensors';
 import { laneCenter, lanesOccupied, surfaceGrip } from '../road/coords';
 import { Hud } from '../ui/hud';
+import { FpsMeter } from '../ui/fpsMeter';
 import { DriveInput, HEEL_TOE, replaceParams } from '../vehicles/handling';
 import { allTrafficModels, NpcVehicle } from '../vehicles/npcVehicle';
 import { BRAKE_DIM, BRAKE_ON, type VehicleLights } from '../vehicles/models';
@@ -368,7 +368,7 @@ export class Game {
   private skids!: SkidMarks;
   private smoke!: TireSmoke;
   private sparks!: Sparks;
-  readonly stats = new Stats();
+  readonly stats = new FpsMeter();
   private gui: GUI;
   private accumulator = 0;
   private lastTime = 0;
@@ -450,7 +450,7 @@ export class Game {
     this.skids = new SkidMarks(this.scene);
     this.smoke = new TireSmoke(this.post.unbloomed); // (lit, however brightly: no glow)
     this.sparks = new Sparks(this.scene);
-    this.stats.dom.style.cssText = 'position:fixed;left:3.1vw;top:8.4vw;z-index:20;opacity:0.85;cursor:pointer'; // (under the HUD's time)
+    this.stats.dom.style.cssText = 'position:fixed;left:3.1vw;top:8.4vw;z-index:20;opacity:0.85'; // (under the HUD's time)
     document.body.appendChild(this.stats.dom);
     setLang(loadSettings(store, navigator.language).lang); // (the screens below are built in it)
     this.hud = new Hud(uiRoot, this.flow, {
@@ -1296,11 +1296,10 @@ export class Game {
   start(): void {
     this.lastTime = performance.now();
     const loop = (now: number) => {
-      this.stats.begin();
       const dt = Math.min(MAX_FRAME_DT, (now - this.lastTime) / 1000);
       this.lastTime = now;
       this.frame(dt);
-      this.stats.end();
+      this.stats.tick();
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -1313,7 +1312,7 @@ export class Game {
     this.music.setPaused(this.flow.phase === 'paused');
     this.nowPlaying.time(this.music.time, this.music.length);
     // The garage covers the whole screen and draws its own car: the world waits (and the GPU rests), the FPS meter too.
-    this.stats.dom.style.visibility = this.garage.isOpen ? 'hidden' : '';
+    this.stats.hidden = this.garage.isOpen;
     if (this.garage.isOpen || this.loadingRace) return;
     // The race's time this frame: 0 while paused, slowed past the finish (TIME_SCALE; its show's). The world and
     // everything that moves with the race (effects, the camera, the HUD's pop-ups) run on it, so a pause stills the
