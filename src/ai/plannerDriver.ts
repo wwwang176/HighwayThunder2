@@ -248,6 +248,8 @@ export class PlannerDriver implements Driver {
   preferD: number | null = null;
   /** Its plans may go out onto the shoulder (PlanEgo.shoulder: a police car's, out on the road - its own rule). */
   shoulder = false;
+  /** s between its plans (REPLAN_EVERY; the game's: twice that for a car far from the player). */
+  replanEvery = REPLAN_EVERY;
   /** Answers to requests made up to this clock time are thrown away (the car was moved since). */
   private staleUpTo = -1;
 
@@ -279,7 +281,7 @@ export class PlannerDriver implements Driver {
 
   drive(self: SelfState, traffic: TrafficBox[], p: CarParams = DEFAULT_CAR): DriveInput {
     this.clock += PHYSICS_DT;
-    if (!this.plan || this.planAge >= REPLAN_EVERY) {
+    if (!this.plan || this.planAge >= this.replanEvery) {
       const previous = this.plan && { plan: this.plan, age: this.planAge };
       const ego = egoOf(self, p, this.accelTable(), this.latAccel, this.brake);
       if (this.preferD !== null) ego.preferD = this.preferD;

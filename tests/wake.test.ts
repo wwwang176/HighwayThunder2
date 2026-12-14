@@ -43,9 +43,9 @@ describe('waking the traffic', () => {
 
   it('who wakes it: round the player (our side) by reach; the other cars by their course, only within WAKE.seen m of the player', () => {
     const at = (s: number) => ({ s, d: 0, vLong: 50, vLat: 0, yaw: 0, length: 4.4, width: 1.9 });
-    const w = wakers(at(1000), [at(1250), at(1400), at(800), at(600)], 120);
-    expect(w.rousers).toEqual([{ s: 1000, reach: 120, oursOnly: true }]);
-    expect(w.movers.map((m) => m.s)).toEqual([1000, 1250, 800]); // (the player on its course too: the oncoming)
-    expect(WAKE.seen).toBe(300);
+    const w = wakers(at(1000), [at(1140), at(1400), at(860), at(600)], 100);
+    expect(w.rousers).toEqual([{ s: 1000, reach: 100, oursOnly: true }]);
+    expect(w.movers.map((m) => m.s)).toEqual([1000, 1140, 860]); // (the player on its course too: the oncoming)
+    expect(WAKE.seen).toBe(150);
   });
 });
