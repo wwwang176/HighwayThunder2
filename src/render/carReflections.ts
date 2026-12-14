@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reflectShare } from './plainParts';
 
 /**
  * The cars' reflections of what is round them: a cube camera by a car (the player's) draws the scene all round into a
@@ -74,11 +75,11 @@ export const REFLECTION: ReflectionParams = {
   restEvery: 96,
 };
 
-/** The materials a car's reflecting parts have: its paint, its plain parts (glass, trim: plainParts), its rims. */
+/** The materials a car's reflecting parts have: its paint, its plain parts (glass, trim: plainParts), its rims and brake discs. */
 function reflects(m: THREE.Material): m is THREE.MeshStandardMaterial {
   const s = m as THREE.MeshStandardMaterial;
   if (!s.isMeshStandardMaterial || s.side === THREE.BackSide) return false;
-  return s.name === 'paint' || s.name === 'glass' || s.customProgramCacheKey() === 'plainParts' || /^wheel_(rim|lip|spoke|hub|lug)$/.test(s.name);
+  return s.name === 'paint' || s.name === 'glass' || s.customProgramCacheKey() === 'plainParts' || /^wheel_(rim|lip|spoke|hub|lug|brake)$/.test(s.name);
 }
 
 const all = new Set<CarReflections>();
@@ -293,7 +294,7 @@ export class CarReflections {
     const on = p.on && this.active && this.ready;
     this.stretchK.value = 1 / Math.max(1, this.stretch ?? p.stretch); // (a uniform: no shader change)
     c.envMap = on ? this.target.texture : null;
-    c.envMapIntensity = p.strength;
+    c.envMapIntensity = p.strength * reflectShare(c); // (a rim's lip, a disc: more of the map than the paint)
     if ((c as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
       const q = c as THREE.MeshPhysicalMaterial;
       q.clearcoat = on ? p.clearcoat : 0;
