@@ -30,8 +30,13 @@ export const COURSE = {
   pivotTo: 4,
   /** Shares of the tightest turn a step may hold. */
   turns: [-1, -0.4, 0, 0.4, 1], // (seven, with 0.2 and 0.5: no better, half as fast again)
-  /** Nodes kept per step (the most promising). */
-  beam: 250,
+  /**
+   * Nodes kept per step (the most promising). 180 against 250, computed: a plan 28.0 -> 20.9 ms; gaps taken 77 of
+   * 108 against 79, standing starts got past 34 of 60 against 35, recovery 18/18 both, rollouts from a recorded
+   * police race -0.05 +- 0.95 m in 8 s, contact runs 98 against 102 of 402. (200: 79 and 34, 23.1 ms; 175 and
+   * below: 74-75 gaps; 150: 33 standing. Sub-steps 2 with it, 18.8 ms: built cases touched 31 times against 20.)
+   */
+  beam: 180,
   /** States closer than these count as the same: m across, m/s, rad of course. */
   dCell: 0.25,
   vCell: 2,
