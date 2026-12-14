@@ -35,7 +35,7 @@ import fs from 'fs';
 const SKIN = 0.796;
 /** A texel plain paint in every livery, 30 px round (worked out over the JDM's six). */
 const PAINT_UV = [0.64502, 0.5415];
-const STRIP = { x0: 0.785, x1: 0.81, y0: 0.13, y1: 0.215, z0: -0.75, z1: 1.1 };
+const STRIP = { x0: 0.785, x1: 0.83, y0: 0.13, y1: 0.215, z0: -0.75, z1: 1.1 };
 const SILL = { x0: 0.705, x1: 0.73, y0: 0.305, y1: 0.325, z0: 0.33, z1: 0.77 };
 /** The rear flares' leading edges: the triangles wholly in the box reading the texture's left edge (u under `u`), or
  *  facing ahead (their normal's z under `ahead`: the flare's slanted front face too, a dark streak in its texture). */
@@ -65,6 +65,35 @@ const SHUT = {
   step: 0.01, wide: 0.006, lift: 0.0008, skin: [0.74, 0.87],
 };
 const LINE_UV = [(184 + 0.5) / 1024, (824 + 0.5) / 1024];
+/** The doors' side, one arc bowed out (the user's call: a door's side round outward, not as the file had it - its
+ *  handle pockets' lips standing 2 cm out (glb_crease.mjs put them out on the door round them), the band at the
+ *  handles pressed flat (|x| SKIN, glb_crease.mjs: a strip standing straight up between a door leaning in under and
+ *  over it), a groove and creases slanting from the front handle in the paint's reflection): the vertices there put on
+ *  DOOR's arc. Only those the file has (none between the door's foot and the lips: that part stays a flat face). */
+const LIPS = { y0: 0.105, y1: 0.135, z0: -0.02, z1: 0.21, x0: 0.815, x1: 0.83 };
+const BAND = { y0: 0.14, y1: 0.25, z0: -0.7, z1: 1.1, x0: 0.775, x1: 0.8 };
+/** The arc: widest (`widest`: [y, |x|], the door's at its foot), bending in to the shoulder (`to`) - a parabola,
+ *  `bend` of the way out from the straight line between them (1: the whole parabola; the user's pick: half - the
+ *  faces between the few vertices, flat, sag the less inside it the less it bends). */
+const DOOR = { widest: [0.03, 0.827], to: [0.242, 0.78], bend: 0.5 };
+/** The door's |x| at height y (DOOR). The handles stand on it too. */
+const doorX = (y) => {
+  const [y0, x0] = DOOR.widest, [y1, x1] = DOOR.to;
+  const d = Math.max(0, Math.min(y, y1) - y0), h = y1 - y0;
+  const line = x0 + ((x1 - x0) * d) / h, arc = x0 - ((x0 - x1) / (h * h)) * d * d;
+  return line + DOOR.bend * (arc - line) + (y > y1 ? (y - y1) * ((x1 - x0) / h) : 0);
+};
+/**
+ * The moved vertices fitted (least squares, each side) so the door's faces lie on the arc, not only its vertices: the
+ * door's surface sampled every `step` m over z and y (`z`, `y`: from..to), each sample on the outermost face there
+ * (its corners |x| within `x`), a straight blend of its corners' |x| - the moved ones' unknown. Its faces long and
+ * flat between few vertices (none in the door's middle), with every vertex on the arc a face sagged inside it, the
+ * door ahead of the front handle 3-5 mm under the handle's (a bump round the handle); fitted, the door's ends stand
+ * out a little, its middle on the arc, no part of it standing proud of the rest. Each vertex held to the arc by
+ * `hold` (one the samples don't reach stays on it). Not under the handles' bars (HANDLES, a margin `clear`).
+ */
+const FIT = { z: [-0.62, 0.78], y: [0.05, 0.23], step: 0.01, x: [0.74, 0.87], hold: 0.02, clear: 0.01 };
+const lipX = doorX;
 /** The wheels' ground (the file's: its origin 0.55 m up) and how finely each well triangle is sampled (per edge). */
 const WELLS = { ground: -0.55, samples: 12 };
 
@@ -104,8 +133,92 @@ if (had) {
   for (const [t, a, b, c] of had.strip) { idx[t] = a; idx[t + 1] = b; idx[t + 2] = c; }
   pos = pos.slice(0, had.vertices[0] * 3); nor = nor.slice(0, had.vertices[0] * 3); uv = uv.slice(0, had.vertices[0] * 2);
   idx = idx.slice(0, had.indices[0]);
+  for (const [k, x, y, z] of had.moved ?? []) { pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z; }
 }
 const base = pos.length / 3;
+// The doors' lips (LIPS) and band (BAND) on the arc (DOOR), both sides (before anything copies their places).
+const moved = [];
+for (let k = 0; k < base; k++) {
+  const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2], ax = Math.abs(x);
+  if (y < LIPS.y0 || y > LIPS.y1 || z < LIPS.z0 || z > LIPS.z1 || ax < LIPS.x0 || ax > LIPS.x1) continue;
+  moved.push([k, x, y, z]);
+  pos[k * 3] = Math.sign(x) * lipX(y);
+}
+
+let banded = 0;
+for (let k = 0; k < base; k++) {
+  const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2], ax = Math.abs(x);
+  if (y < BAND.y0 || y > BAND.y1 || z < BAND.z0 || z > BAND.z1 || ax < BAND.x0 || ax > BAND.x1) continue;
+  moved.push([k, x, y, z]);
+  pos[k * 3] = Math.sign(x) * doorX(y);
+  banded++;
+}
+let fitRms = [0, 0];
+for (const side of [-1, 1]) {
+  const at = (k) => [0, 1, 2].map((c) => Math.round(pos[k * 3 + c] * 1e5)).join();
+  const groups = new Map();
+  for (const [k] of moved) if (Math.sign(pos[k * 3]) === side) {
+    const g = groups.get(at(k)) ?? groups.set(at(k), { ids: [], y: pos[k * 3 + 1], n: groups.size }).get(at(k));
+    g.ids.push(k);
+  }
+  const unknownOf = new Map();
+  for (const g of groups.values()) for (const k of g.ids) unknownOf.set(k, g.n);
+  const n = groups.size;
+  const tris = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const v = [idx[t], idx[t + 1], idx[t + 2]];
+    if (v.some((k) => Math.sign(pos[k * 3]) !== side || Math.abs(pos[k * 3]) < FIT.x[0] || Math.abs(pos[k * 3]) > FIT.x[1])) continue;
+    tris.push(v);
+  }
+  const AtA = Array.from({ length: n }, () => new Float64Array(n)), Atb = new Float64Array(n);
+  let rows = 0;
+  const sample = (y, z) => {
+    let best = null;
+    for (const v of tris) {
+      const p = v.map((k) => [Math.abs(pos[k * 3]), pos[k * 3 + 1], pos[k * 3 + 2]]);
+      const d = (p[1][2] - p[0][2]) * (p[2][1] - p[0][1]) - (p[2][2] - p[0][2]) * (p[1][1] - p[0][1]);
+      if (Math.abs(d) < 1e-12) continue;
+      const b1 = ((z - p[0][2]) * (p[2][1] - p[0][1]) - (p[2][2] - p[0][2]) * (y - p[0][1])) / d;
+      const b2 = ((p[1][2] - p[0][2]) * (y - p[0][1]) - (z - p[0][2]) * (p[1][1] - p[0][1])) / d;
+      const w = [1 - b1 - b2, b1, b2];
+      if (w.some((c) => c < -1e-9)) continue;
+      const x = w.reduce((s, c, i) => s + c * p[i][0], 0);
+      if (!best || x > best.x) best = { x, w, v };
+    }
+    return best;
+  };
+  const under = (y, z) => HANDLES.some((h) => Math.abs(z - h.z) < LEN / 2 + FIT.clear && Math.abs(y - h.y) < HIGH / 2 + FIT.clear);
+  const samples = [];
+  for (let z = FIT.z[0]; z <= FIT.z[1] + 1e-9; z += FIT.step) for (let y = FIT.y[0]; y <= FIT.y[1] + 1e-9; y += FIT.step) {
+    if (under(y, z)) continue;
+    const s = sample(y, z);
+    if (!s) continue;
+    // a row: sum over corners of w * |x| = doorX(y)
+    const coef = new Map();
+    let rhs = doorX(y);
+    s.v.forEach((k, i) => {
+      const u = unknownOf.get(k);
+      if (u === undefined) rhs -= s.w[i] * Math.abs(pos[k * 3]);
+      else coef.set(u, (coef.get(u) ?? 0) + s.w[i]);
+    });
+    samples.push({ y, z });
+    for (const [i, a] of coef) { Atb[i] += a * rhs; for (const [j, c] of coef) AtA[i][j] += a * c; }
+    rows++;
+  }
+  for (const g of groups.values()) { AtA[g.n][g.n] += FIT.hold; Atb[g.n] += FIT.hold * doorX(g.y); }
+  // Gaussian elimination (symmetric positive definite)
+  const M = AtA.map((row, i) => [...row, Atb[i]]);
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r2 = c + 1; r2 < n; r2++) if (Math.abs(M[r2][c]) > Math.abs(M[piv][c])) piv = r2;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    for (let r2 = 0; r2 < n; r2++) if (r2 !== c) { const f = M[r2][c] / M[c][c]; for (let k2 = c; k2 <= n; k2++) M[r2][k2] -= f * M[c][k2]; }
+  }
+  for (const g of groups.values()) { const x = M[g.n][n] / M[g.n][g.n]; for (const k of g.ids) pos[k * 3] = side * x; }
+  let ss = 0;
+  for (const { y, z } of samples) { const s = sample(y, z); ss += (s.x - doorX(y)) ** 2; }
+  fitRms[side > 0 ? 1 : 0] = Math.sqrt(ss / samples.length);
+}
 let gPos = read(glassPrim.attributes.POSITION), gNor = read(glassPrim.attributes.NORMAL), gUv = read(glassPrim.attributes.TEXCOORD_0);
 let gIdx = read(glassPrim.indices);
 const gHad = glassPrim.extras?.handles;
@@ -178,6 +291,20 @@ for (const t of stripTris) {
   else console.warn(`a strip triangle facing in at z ${m[2].toFixed(3)} y ${m[1].toFixed(3)} not covered: kept`);
 }
 const strip = [];
+// A triangle of the moved (lips, band) wound into the car - the old pocket's folds: on the arc now, no other face over
+// it, the paint drawn by its front faces only showed the shell's dark inside there (a black notch by the front handle) -
+// turned to face out.
+const movedSet = new Set(moved.map(([k]) => k));
+const onStripT = new Set(stripTris); // (the strip's own, those facing in dropped: left to it)
+let flipped = 0;
+for (let t = 0; t < idx.length; t += 3) {
+  if (onStripT.has(t) || ![0, 1, 2].every((c) => movedSet.has(idx[t + c]))) continue;
+  const fx = faceX(t);
+  if (Math.abs(fx) < 1e-9 || fx * Math.sign(pos[idx[t] * 3]) > 0) continue;
+  strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
+  [idx[t + 1], idx[t + 2]] = [idx[t + 2], idx[t + 1]];
+  flipped++;
+}
 for (const t of stripTris) {
   strip.push([t, idx[t], idx[t + 1], idx[t + 2]]);
   if (inward.has(t)) { idx[t + 1] = idx[t + 2] = idx[t]; continue; }
@@ -392,7 +519,8 @@ for (const side of [-1, 1]) {
 for (const side of [-1, 1]) {
   for (const h of HANDLES) {
     const t = PAINT_UV;
-    const xi = (SKIN - IN) * side, xo = (SKIN + OUT) * side;
+    // (sunk IN under the door at its top, where the door has leant in furthest; OUT out of it at its middle)
+    const xi = (doorX(h.y + HIGH / 2) - IN) * side, xo = (doorX(h.y) + OUT) * side;
     const z0 = h.z - LEN / 2, z1 = h.z + LEN / 2, y0 = h.y - HIGH / 2, y1 = h.y + HIGH / 2, b = BEVEL;
     const inner = [[z0, y0], [z1, y0], [z1, y1], [z0, y1]].map(([z, y]) => [xi, y, z]);
     const outer = [[z0 + b, y0 + b], [z1 - b, y0 + b], [z1 - b, y1 - b], [z0 + b, y1 - b]].map(([z, y]) => [xo, y, z]);
@@ -410,7 +538,7 @@ for (const side of [-1, 1]) {
     }
   }
 }
-prim.extras = { ...(prim.extras || {}), handles: { vertices: [base, pos.length / 3 - base], indices: [idxBase, idx.length - idxBase], strip } };
+prim.extras = { ...(prim.extras || {}), handles: { vertices: [base, pos.length / 3 - base], indices: [idxBase, idx.length - idxBase], strip, moved } };
 glassPrim.extras = { ...(glassPrim.extras || {}), handles: { vertices: [gBase, gPos.length / 3 - gBase], indices: [gIdxBase, gIdx.length - gIdxBase] } };
 wellPrim.extras = { ...(wellPrim.extras || {}), handles: { dropped } };
 
@@ -459,4 +587,4 @@ head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(
 jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
 bh.writeUInt32LE(newBin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 fs.writeFileSync(out, Buffer.concat([head, jh, jsonChunk, bh, newBin]));
-console.log(`${strip.length - sills - flares - panes - footCut - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${sills} window sill triangles on the trim's black; ${flares} flare edge triangles on plain paint; ${panes} window corner triangles into the glass; ${footCut} triangles at the rear side windows' foot cut into ${cutTris}; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added; ${dropped.length} wheel well triangles inside the wheels dropped -> ${out}`);
+console.log(`${moved.length - banded} lip and ${banded} band vertices on the doors' arc (fitted: faces off it by ${fitRms.map((v) => (v * 1000).toFixed(2)).join(' / ')} mm rms), ${flipped} of their triangles turned to face out; ${strip.length - flipped - sills - flares - panes - footCut - inward.size} strip triangles on plain paint, ${inward.size} facing in dropped; ${sills} window sill triangles on the trim's black; ${flares} flare edge triangles on plain paint; ${panes} window corner triangles into the glass; ${footCut} triangles at the rear side windows' foot cut into ${cutTris}; ${HANDLES.length * 2} handles and the shut lines (${shutQuads} quads) in the paint: ${(idx.length - idxBase) / 3} triangles; ${pos.length / 3 - base} vertices added; ${dropped.length} wheel well triangles inside the wheels dropped -> ${out}`);
