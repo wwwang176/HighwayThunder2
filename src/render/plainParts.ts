@@ -12,9 +12,19 @@ import type { VehicleModel } from '../vehicles/models';
 /** The layer only shadow-casting lights' cameras see (shadow casters drawn apart; the view's camera doesn't). */
 export const SHADOW_LAYER = 1;
 
-/** A plain part's colour (linear) and its roughness and metalness, on each of its vertices (plainMaterial). */
+/** A plain part's colour (linear) and its roughness, metalness and reflectShare, on each of its vertices (plainMaterial). */
 const PLAIN_COLOR = 'plainColor';
 const PLAIN_RM = 'plainRM';
+
+/**
+ * How much more than the rest of its car a part reflects the car's map (its material's `reflect` in the model, the
+ * glTF material's extras: a rim's polished lip, a brake disc - in a night's dark map, metal no brighter would only
+ * turn darker). 1 if it says nothing.
+ */
+export function reflectShare(m: THREE.Material): number {
+  const r = (m.userData as { reflect?: unknown }).reflect;
+  return typeof r === 'number' && r > 0 ? r : 1;
+}
 
 /** A part and where it sits in its vehicle's space. */
 export interface Part {
@@ -24,7 +34,8 @@ export interface Part {
 
 /**
  * Plain parts drawn as one: their colour, roughness and metalness off their vertices instead of the material's -
- * flat (each triangle's own, not blended across it: the very numbers their own materials had). One a side.
+ * flat (each triangle's own, not blended across it: the very numbers their own materials had) - and their
+ * reflectShare scaling what they reflect of the map (the material's envMapIntensity the car's). One a side.
  */
 const plainMaterials = new Map<THREE.Side, THREE.MeshStandardMaterial>();
 export function plainMaterial(side: THREE.Side): THREE.MeshStandardMaterial {
@@ -34,13 +45,15 @@ export function plainMaterial(side: THREE.Side): THREE.MeshStandardMaterial {
   m.customProgramCacheKey = () => 'plainParts';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec3 ${PLAIN_COLOR};\nattribute vec2 ${PLAIN_RM};\nflat varying vec3 vPlainColor;\nflat varying vec2 vPlainRM;`)
+      .replace('#include <common>', `#include <common>\nattribute vec3 ${PLAIN_COLOR};\nattribute vec3 ${PLAIN_RM};\nflat varying vec3 vPlainColor;\nflat varying vec3 vPlainRM;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPlainColor = ${PLAIN_COLOR};\nvPlainRM = ${PLAIN_RM};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nflat varying vec3 vPlainColor;\nflat varying vec2 vPlainRM;')
+      .replace('#include <common>', '#include <common>\nflat varying vec3 vPlainColor;\nflat varying vec3 vPlainRM;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPlainColor;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPlainRM.x;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPlainRM.y;');
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPlainRM.y;')
+      // (after the map's lookup - carReflections may swap that chunk for its own: this line stays after it)
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= vPlainRM.z;');
   };
   plainMaterials.set(side, m);
   return m;
@@ -130,7 +143,7 @@ export function plainGeometry(parts: Part[]): THREE.BufferGeometry {
       const g = placed(mesh.geometry, local, true);
       const m = mesh.material as THREE.MeshStandardMaterial;
       constant(g, PLAIN_COLOR, [m.color.r, m.color.g, m.color.b]);
-      constant(g, PLAIN_RM, [m.roughness, m.metalness]);
+      constant(g, PLAIN_RM, [m.roughness, m.metalness, reflectShare(m)]);
       return g;
     }),
   )!;
