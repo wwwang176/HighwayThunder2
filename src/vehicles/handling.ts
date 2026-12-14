@@ -518,6 +518,12 @@ export interface DriftAssist {
   carveOn: number;
   carveFull: number;
   /**
+   * What the push costs (driftCarveCost; none: nothing): slowed against its motion `cost` x tan(slide) m/s² a m/s² of
+   * push - a tyre's sideways force on a car sliding at that angle slows it by tan(slide) of what it turns it (1: as
+   * much).
+   */
+  cost?: number;
+  /**
    * On the throttle sliding, the body turned to slide more (driftSpin: N·m on full throttle, as much as it drifts) -
    * against the spring (driftLimit), which holds it some spin / hold rad past what the steering sets.
    */
@@ -684,6 +690,11 @@ export function driftSpin(slide: number, throttle: number, share: number, d: Dri
 /** The push toward the nose (m/s², square to the motion) at this slide (rad, either way), speed (m/s) and throttle (0..1). */
 export function driftCarve(slide: number, speed: number, throttle: number, d: DriftAssist): number {
   return (d.carve + d.carveOn * throttle) * Math.min(1, Math.abs(slide) / d.carveFull) * driftSpeed(speed, d);
+}
+
+/** The push's cost at a slide (rad): m/s² slowed against its motion a m/s² of push (DriftAssist.cost x tan(slide), to 80°; 0: none set). */
+export function driftCarveCost(slide: number, d: DriftAssist): number {
+  return d.cost ? d.cost * Math.tan(Math.min(Math.abs(slide), (80 * Math.PI) / 180)) : 0;
 }
 
 

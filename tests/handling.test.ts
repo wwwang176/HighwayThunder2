@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BURNOUT_SPEED, DEFAULT_CAR, driveCommand, smoothSteer, Gearbox, GEAR_TOP_KMH, steerAngle, steerRange, escTargetYawRate, escYawCap, escTorque, effectiveMu, rollInfluenceAt, aeroGripScale, revsFalling, ENGINE_FALL_RATE, heelToeRevs, HEEL_TOE, replaceParams, shuntRevs, SHUNT_RPM, SHUNT_TIME, limiterBounce, LIMITER_BOUNCE_RPM, LIMITER_BOUNCE_HZ, escPowerTrim, ESC_TRIM_FROM, ESC_TRIM_FULL, ESC_TRIM_LEAST, tractionTrim, TRACTION_LEAST, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin, arcadeShare, arcadeEnterFrom, type ArcadeDrift, type DriftAssist } from '../src/vehicles/handling';
+import { BURNOUT_SPEED, DEFAULT_CAR, driveCommand, smoothSteer, Gearbox, GEAR_TOP_KMH, steerAngle, steerRange, escTargetYawRate, escYawCap, escTorque, effectiveMu, rollInfluenceAt, aeroGripScale, revsFalling, ENGINE_FALL_RATE, heelToeRevs, HEEL_TOE, replaceParams, shuntRevs, SHUNT_RPM, SHUNT_TIME, limiterBounce, LIMITER_BOUNCE_RPM, LIMITER_BOUNCE_HZ, escPowerTrim, ESC_TRIM_FROM, ESC_TRIM_FULL, ESC_TRIM_LEAST, tractionTrim, TRACTION_LEAST, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftCarveCost, driftInto, driftHeld, driftFollow, driftSpin, arcadeShare, arcadeEnterFrom, type ArcadeDrift, type DriftAssist } from '../src/vehicles/handling';
 import { withMass } from '../src/vehicles/cars/mass';
 import { drivenOmega, freeRevs, freeDrag, FREE_REV_THROTTLE, FREE_WHEEL_FALL } from '../src/vehicles/handling';
 
@@ -527,6 +527,14 @@ describe('drift assist (CarParams.drift)', () => {
     expect(driftCarve(-0.2, 20, 1, D)).toBeCloseTo(4, 9); // (either way: its size)
     expect(driftCarve(0.8, 5, 1, D)).toBe(0); // (crawling)
     expect(driftCarve(0.8, 8.5, 0, D)).toBeCloseTo(2.5, 9);
+  });
+  it("the push's cost: `cost` x tan(slide) slowed a m/s² of push, either way; none set, nothing", () => {
+    expect(driftCarveCost(0.5, D)).toBe(0);
+    const C = { ...D, cost: 0.5 };
+    expect(driftCarveCost(0, C)).toBe(0);
+    expect(driftCarveCost(Math.PI / 4, C)).toBeCloseTo(0.5, 9);
+    expect(driftCarveCost(-Math.PI / 4, C)).toBeCloseTo(0.5, 9);
+    expect(driftCarveCost(Math.PI / 2, C)).toBeCloseTo(0.5 * Math.tan((80 * Math.PI) / 180), 9); // (no further than 80°)
   });
 });
 
