@@ -82,6 +82,8 @@ function reflects(m: THREE.Material): m is THREE.MeshStandardMaterial {
 }
 
 const all = new Set<CarReflections>();
+const FRUSTUM = new THREE.Frustum();
+const VIEW = new THREE.Matrix4();
 const TURN = new THREE.Quaternion();
 const INVERSE = new THREE.Quaternion();
 /** Every reflection's copies (a car's own: not taken over by another reflection adopting round it). */
@@ -96,6 +98,41 @@ const anyCopy = new WeakSet<THREE.Material>();
 export function leaveOutOfReflections(o: THREE.Object3D): void {
   o.userData.unreflected = true;
 }
+
+/**
+ * The heights (world y, lowest and highest) of what is drawn in the maps under `root` as it is laid now - each
+ * instance's box: kept, so a map's up face leaves out what is all below its camera (the road, the rails), its down
+ * face what is all above it (the lamps' lenses) - each always out of that face's view, three drawing it there all
+ * the same when not culled (those laid along the road round the player). Again each time it is laid anew (laid
+ * before, its instances all at the origin: a whole city's buildings "under" the camera). Not what a shader of its
+ * own places (ShaderMaterial: its vertices' heights not its own - the city's cars' lights), nor what is never in
+ * the maps (leaveOutOfReflections).
+ */
+export function keepHeights(root: THREE.Object3D): void {
+  root.updateWorldMatrix(true, true);
+  const m = new THREE.Matrix4();
+  root.traverse((o) => {
+    const d = o as THREE.Mesh;
+    delete o.userData.heights;
+    if (!(d.isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine) || o.userData.unreflected) return;
+    if ((d.material as THREE.ShaderMaterial).isShaderMaterial || !d.geometry.getAttribute('position')) return;
+    const inst = (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh) : null;
+    // (an instanced geometry as made; any other as laid now)
+    if (!inst || !d.geometry.boundingBox) d.geometry.computeBoundingBox();
+    const box = d.geometry.boundingBox!;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let k = 0; k < (inst ? inst.count : 1); k++) {
+      if (inst) inst.getMatrixAt(k, m).premultiply(o.matrixWorld);
+      else m.copy(o.matrixWorld);
+      BOX.copy(box).applyMatrix4(m);
+      lo = Math.min(lo, BOX.min.y);
+      hi = Math.max(hi, BOX.max.y);
+    }
+    if (lo <= hi) o.userData.heights = [lo, hi];
+  });
+}
+const BOX = new THREE.Box3();
 
 /** The layer of things only the cube cameras see (in the cars' reflections, not on the screen: the garage's
  *  backdrop behind its camera). */
@@ -328,8 +365,14 @@ export class CarReflections {
       if (d.isMesh || d.isSprite || d.isPoints || d.isLine) hidden.push(o);
     });
     const glows = new Map<THREE.IUniform<number>, number>(); // (as they were; a material may be shared)
+    this.heighted.length = 0;
+    this.sphered.length = 0;
     scene.traverseVisible((o) => {
       if (o.userData.unreflected) hidden.push(o);
+      else {
+        if (o.userData.heights) this.heighted.push(o);
+        if (o.userData.reflectSphere) this.sphered.push(o);
+      }
       const u = ((o as THREE.Points).isPoints && ((o as THREE.Points).material as THREE.ShaderMaterial).uniforms) || null;
       if (!u?.scale || !u.minPx || glows.has(u.scale)) return;
       glows.set(u.scale, u.scale.value).set(u.minPx, u.minPx.value);
@@ -373,9 +416,25 @@ export class CarReflections {
     const face = renderer.getActiveCubeFace();
     const mip = renderer.getActiveMipmapLevel();
     let drawn = 0;
+    const y = cam.position.y;
+    const out: THREE.Object3D[] = [];
     while (drawn < n) {
+      // (the up face (2) sees only what is above the camera, the down face (3) only what is below)
+      out.length = 0;
+      if (this.face === 2 || this.face === 3)
+        for (const o of this.heighted) {
+          const [lo, hi] = o.userData.heights as [number, number];
+          if (this.face === 2 ? hi < y : lo > y) out.push(o);
+        }
+      if (this.sphered.length) {
+        const c = cam.children[this.face] as THREE.PerspectiveCamera;
+        FRUSTUM.setFromProjectionMatrix(VIEW.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem);
+        for (const o of this.sphered) if (!FRUSTUM.intersectsSphere(o.userData.reflectSphere as THREE.Sphere)) out.push(o);
+      }
+      for (const o of out) o.visible = false;
       renderer.setRenderTarget(this.target, this.face);
       renderer.render(scene, cam.children[this.face] as THREE.Camera);
+      for (const o of out) o.visible = true;
       drawn++;
       this.face = (this.face + 1) % 6;
       if (this.face === 0) break;
@@ -384,6 +443,10 @@ export class CarReflections {
     if (this.face === 0) this.target.texture.needsPMREMUpdate = true;
     return drawn;
   }
+  /** What is drawn with its heights kept (keepHeights), as update found it: left out of the faces it can't be seen in. */
+  private readonly heighted: THREE.Object3D[] = [];
+  /** What is drawn with a world sphere round it for the maps (userData.reflectSphere: BodyInstances' traffic), likewise. */
+  private readonly sphered: THREE.Object3D[] = [];
   /** The face to draw next (0..5). */
   private face = 0;
 }

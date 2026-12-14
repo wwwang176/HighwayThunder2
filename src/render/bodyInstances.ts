@@ -140,6 +140,15 @@ export class BodyInstances {
       const n = on ? p.near : p.n;
       p.mesh.count = n;
       p.mesh.visible = n > 0;
+      // (and round its few, for the faces they are not in to leave it out: carReflections' reflectSphere - not three's
+      // boundingSphere, which it sorts by on the screen too)
+      if (on && n > 0) {
+        const s = (p.mesh.userData.reflectSphere ??= new THREE.Sphere()) as THREE.Sphere;
+        const g = p.mesh.geometry;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        s.makeEmpty();
+        for (let i = 0; i < n; i++) s.union(SPHERE.copy(g.boundingSphere!).applyMatrix4(p.mesh.getMatrixAt(i, AT)));
+      } else delete p.mesh.userData.reflectSphere;
     }
   }
 
