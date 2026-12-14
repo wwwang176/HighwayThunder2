@@ -132,6 +132,24 @@ const OVERTAKE_GAP = 1;
 
 const setAttrs = (e: Element, attrs: Record<string, string>) => Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
 
+/** What `put` last wrote to each element, by what it wrote ('text', 'html', 'class' or a CSS property). */
+const WRITTEN = new WeakMap<HTMLElement, Map<string, string>>();
+
+/**
+ * Writes an element's text, html, class or a style property, only when it differs from what was last written there
+ * (the HUD's every frame: an unchanged write still had the page restyle it). Only for what nothing else writes.
+ */
+function put(e: HTMLElement, what: string, value: string): void {
+  let last = WRITTEN.get(e);
+  if (!last) WRITTEN.set(e, (last = new Map()));
+  if (last.get(what) === value) return;
+  last.set(what, value);
+  if (what === 'text') e.textContent = value;
+  else if (what === 'html') e.innerHTML = value;
+  else if (what === 'class') e.className = value;
+  else e.style.setProperty(what, value);
+}
+
 /**
  * The race HUD, no panels, the numbers floating on the view (docs/ui-design.md): time (top left), the race on one
  * line (every car on it, the distance left under its end), the place in a hexagon (top right), the tachometer -
@@ -426,20 +444,20 @@ export class Hud {
 
     const cd = this.el.countdown;
     if (phase === 'countdown' || (phase === 'racing' && flow.raceTime < 0.8)) {
-      cd.style.display = '';
-      cd.textContent = phase === 'countdown' ? String(Math.ceil(flow.countdown)) : 'GO!';
+      put(cd, 'display', '');
+      put(cd, 'text', phase === 'countdown' ? String(Math.ceil(flow.countdown)) : 'GO!');
       cd.classList.toggle('go', phase === 'racing');
     } else {
-      cd.style.display = 'none';
+      put(cd, 'display', 'none');
     }
 
-    this.el.time.innerHTML = timeHtml(phase === 'finished' ? (flow.finishTime ?? 0) : flow.raceTime);
-    this.el.remain.textContent = (Math.max(0, this.flow.length - f.playerS) / 1000).toFixed(2);
+    put(this.el.time, 'html', timeHtml(phase === 'finished' ? (flow.finishTime ?? 0) : flow.raceTime));
+    put(this.el.remain, 'text', (Math.max(0, this.flow.length - f.playerS) / 1000).toFixed(2));
     // Place, and an overtake (racing only: the grid shuffles at the start; not again within OVERTAKE_GAP - side by
     // side, the place goes back and forth).
-    this.el.placeBox.style.display = many ? '' : 'none';
-    this.el.place.textContent = String(f.place);
-    this.el.of.textContent = `/${f.racers.length}`;
+    put(this.el.placeBox, 'display', many ? '' : 'none');
+    put(this.el.place, 'text', String(f.place));
+    put(this.el.of, 'text', `/${f.racers.length}`);
     if (phase === 'racing' && many) {
       if (overtook(this.lastPlace, f.place) && flow.raceTime > 1 && flow.raceTime - this.overtakeAt >= OVERTAKE_GAP) {
         this.message(t('toast.overtake'), 1.2);
@@ -451,14 +469,14 @@ export class Hud {
     this.drawTacho(f);
     // Shaking with the camera (a share of it: its road, its rough ground, a gear, a hit).
     const sh = hudShake(f.shake.right, f.shake.up, f.shake.roll);
-    this.el.hud.style.transform = `translate(${sh.x.toFixed(3)}vw, ${sh.y.toFixed(3)}vw) rotate(${sh.deg.toFixed(3)}deg)`;
+    put(this.el.hud, 'transform', `translate(${sh.x.toFixed(3)}vw, ${sh.y.toFixed(3)}vw) rotate(${sh.deg.toFixed(3)}deg)`);
     // A rival coming up behind.
     const me = f.racers.find((r) => r.me);
     const behind = me && phase === 'racing' ? closestBehind(me, f.racers.filter((r) => !r.me), BEHIND_RANGE) : null;
-    this.el.behind.style.display = behind ? '' : 'none';
+    put(this.el.behind, 'display', behind ? '' : 'none');
     if (behind) {
-      this.el.behind.style.left = `${behindX(behind.off).toFixed(2)}%`;
-      this.el.behindGap.textContent = `${Math.round(behind.gap)} m`;
+      put(this.el.behind, 'left', `${behindX(behind.off).toFixed(2)}%`);
+      put(this.el.behindGap, 'text', `${Math.round(behind.gap)} m`);
     }
     // Busted by a police car: "busted" up top, the HUD faded out under it, till put back (a pause holds its siren).
     const busted = f.busted && (phase === 'racing' || phase === 'paused');
@@ -467,21 +485,21 @@ export class Hud {
     this.el.bust.classList.toggle('held', phase === 'paused');
     // The finish, marked over its gate as it nears.
     const goal = phase === 'racing' && f.goal && f.goal.m <= GOAL_RANGE ? f.goal : null;
-    this.el.goal.style.display = goal ? '' : 'none';
+    put(this.el.goal, 'display', goal ? '' : 'none');
     if (goal) {
-      const g = this.el.goal.style;
-      g.left = `${(goal.x * 100).toFixed(2)}%`;
-      g.top = `${(goal.y * 100).toFixed(2)}%`;
-      g.opacity = Math.min(1, (GOAL_RANGE - goal.m) / GOAL_FADE).toFixed(2);
-      this.el.goalM.textContent = String(Math.ceil(goal.m));
+      const g = this.el.goal;
+      put(g, 'left', `${(goal.x * 100).toFixed(2)}%`);
+      put(g, 'top', `${(goal.y * 100).toFixed(2)}%`);
+      put(g, 'opacity', Math.min(1, (GOAL_RANGE - goal.m) / GOAL_FADE).toFixed(2));
+      put(this.el.goalM, 'text', String(Math.ceil(goal.m)));
     }
     // R: only once the car is stuck or rolled over (dt is the race's step: paused, the timers hold).
     const hint = phase === 'racing' && this.resetHint.update(dt, f.speedKmh, f.upY);
     if (phase !== 'racing' && phase !== 'paused') this.resetHint.clear();
     this.el.reset.classList.toggle('on', hint);
     this.el.reset.classList.toggle('ready', f.resetCooldown <= 0);
-    this.el.mute.style.display = f.muted ? '' : 'none';
-    this.el.ai.style.display = f.aiDriving ? '' : 'none';
+    put(this.el.mute, 'display', f.muted ? '' : 'none');
+    put(this.el.ai, 'display', f.aiDriving ? '' : 'none');
 
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -495,8 +513,8 @@ export class Hud {
 
   /** The speed and gear every frame; the rpm ring and the nitro only when what they show changes. */
   private drawTacho(f: HudFrame): void {
-    this.el.speed.textContent = String(Math.max(0, Math.round(f.speedKmh)));
-    this.el.gear.textContent = f.reverse ? 'R' : String(f.gear);
+    put(this.el.speed, 'text', String(Math.max(0, Math.round(f.speedKmh))));
+    put(this.el.gear, 'text', f.reverse ? 'R' : String(f.gear));
     const k = Math.max(0, Math.min(MAX_K, f.rpm / 1000));
     const lead = Math.min(BLOCKS, Math.ceil((k * BLOCKS) / MAX_K)) - 1; // (the block the engine is in now; -1: none)
     const over = k >= RED_K;
@@ -532,12 +550,12 @@ export class Hud {
     }
     this.dots.forEach((d, i) => {
       const r = f.racers[i];
-      d.style.display = r ? '' : 'none';
+      put(d, 'display', r ? '' : 'none');
       if (!r) return;
-      d.className = `car-dot${r.me ? ' me' : ''}`;
-      d.style.left = `${progress(r.s, this.flow.length) * 100}%`;
-      d.style.setProperty('--c', r.color);
+      put(d, 'class', `car-dot${r.me ? ' me' : ''}`);
+      put(d, 'left', `${(progress(r.s, this.flow.length) * 100).toFixed(2)}%`);
+      put(d, '--c', r.color);
     });
-    this.el.done.style.width = `${progress(f.playerS, this.flow.length) * 100}%`;
+    put(this.el.done, 'width', `${(progress(f.playerS, this.flow.length) * 100).toFixed(2)}%`);
   }
 }
