@@ -7,9 +7,10 @@
  * player (the user's call, 2026-11-26: further off they go through it unseen - their plans keep them round it anyway,
  * and touch nothing; before, each woke all the traffic within 60 m of it, the oncoming too: a police car 240 m behind
  * the player, out of sight, kept a dozen cars in full). Awake, a car sleeps again `keep` s after none would touch it,
- * out of the player's reach.
+ * out of the player's reach. (`seen` 150, the user's 2026-12-14: 300 before; past it their plans are made half as
+ * often too - game.ts fixedStep.)
  */
-export const WAKE = { ahead: 0.3, along: 2, across: 1, seen: 300, keep: 2 };
+export const WAKE = { ahead: 0.3, along: 2, across: 1, seen: 150, keep: 2 };
 
 /** A car that may hit the traffic, in our carriageway's coordinates: where (s, d), how fast along and across (m/s), half its size. */
 export interface Mover {

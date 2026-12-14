@@ -34,7 +34,7 @@ import { CameraRig, type Look } from '../render/cameraRig';
 import { TrafficSim } from '../traffic/trafficAI';
 import { DEFAULT_SPACING, Occupant } from '../traffic/spawner';
 import { TRAFFIC_PLAN_EVERY, TrafficFocus, TrafficWorld } from '../sim/trafficWorld';
-import { wakers } from '../traffic/wake';
+import { WAKE, wakers } from '../traffic/wake';
 import { pixelRatioFor } from '../render/quality';
 import { applyGraphics, graphicsOf, readGraphics, SHADOW_MAP, type Graphics } from '../render/graphics';
 import { Driver, selfStateOf } from '../ai/driver';
@@ -47,7 +47,7 @@ import { BRAKE_DIM, BRAKE_ON, type VehicleLights } from '../vehicles/models';
 import { NitroAi } from '../vehicles/nitro';
 import { PLAYER_H, PlayerCar } from '../vehicles/playerCar';
 import { CARS, CarSpec, STREET_RACER } from '../vehicles/cars';
-import { PlannerDriver } from '../ai/plannerDriver';
+import { PlannerDriver, REPLAN_EVERY } from '../ai/plannerDriver';
 import { trackerFrom } from '../ai/netTracker';
 import { aiTopSpeed } from '../ai/aiTopSpeed';
 import { CAR_CARDS, CarSelection, COURSE_RIVALS, defaultSelection, loadSelection, MAX_RIVALS, raceRivals, saveSelection } from './carSelection';
@@ -124,9 +124,9 @@ const TRAFFIC_GONE = 600;
  * The traffic farther than this from the player (m) on our carriageway, and no car about to touch it (wakers), moved by its planner alone,
  * its bodies kinematic (NpcVehicle asleep): nobody near to touch it (an oncoming car closing at 95 m/s: over a
  * second to settle on its springs), its springs' play under a pixel that far (its wheels drawn rolling on still).
- * Simulated in full it was over half the physics' time.
+ * Simulated in full it was over half the physics' time. (100: the user's 2026-12-14, 120 before.)
  */
-const TRAFFIC_AWAKE = 120;
+const TRAFFIC_AWAKE = 100;
 // (a rival, a police car: only what it is about to touch, near the player - traffic/wake.ts; 60 m round each before,
 // 200 m before that: some 46 cars in full)
 /** Another car's tyres smoke only this near the player (m). */
@@ -1452,6 +1452,11 @@ export class Game {
       raceTime: this.flow.raceTime,
       ...(this.police ? { police: this.police.boxes(this.policeBoxes) } : {}),
     };
+    // (a rival or police car further than WAKE.seen from the player - touching nothing, too far off to see well -
+    // planned half as often: the user's, 2026-12-14)
+    const replanAt = (s: number) => (Math.abs(s - this.player.s) > WAKE.seen ? 2 * REPLAN_EVERY : REPLAN_EVERY);
+    for (const r of this.rivals.list) if (r.driver instanceof PlannerDriver) r.driver.replanEvery = replanAt(r.car.s);
+    for (const p of this.police?.list ?? []) p.driver.replanEvery = replanAt(p.car.s);
     if (racing) this.rivals.drive(dt, view);
     else this.rivals.hold(dt, this.flow.phase === 'countdown', this.flow.countdown, view);
     // The police after them (the racers where they are this step, the player first).
