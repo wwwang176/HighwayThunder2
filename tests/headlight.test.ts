@@ -40,7 +40,7 @@ describe('headlights', () => {
   it('the lit shaders shape every headlight as a low beam (worked out there: no cookie texture)', () => {
     const C = THREE.ShaderChunk as Record<string, string>;
     expect(C.lights_pars_begin).toContain('float ht2LowBeam(');
-    expect(C.lights_fragment_begin).toMatch(/getSpotLightInfo\( spotLight, geometryPosition, directLight \);\s*if \( abs\( spotLight\.decay - 1\.0000 \) < 0\.01 \) directLight\.color \*= ht2LowBeam\(/);
+    expect(C.lights_fragment_begin).toMatch(/getSpotLightInfo\( spotLight, geometryPosition, directLight \);[\s\S]*?else if \( abs\( spotLight\.decay - 1\.0000 \) < 0\.01 \) directLight\.color \*= ht2LowBeam\(/);
   });
 
   it('above the cut-off not dark (the player\'s: the signs lit): STRAY.share of it there, fading up; below it as it was', () => {
