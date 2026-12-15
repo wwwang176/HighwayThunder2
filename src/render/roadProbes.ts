@@ -27,7 +27,7 @@ export interface ProbeCourse {
  * - `fade`: frames a probe newly drawn takes to come in (none snapping in).
  */
 export const PROBES = {
-  size: 256,
+  size: 128, // (the user's: as good as 256 under the paint's roughness, a quarter of the memory)
   height: 0.8,
   spacing: 12,
   blend: 1,
