@@ -142,7 +142,9 @@ export const MOUNTAIN_SETUP: MountainSetup = {
       gas: 15_000, // (the player's: 12 000 too little on the gas, 18 000 too much)
       counter: 8_000, // (15 000: full counter-lock with the gas swung it past straight in under a second)
       lift: 12_000, // (the player's: 6 000 let the slide down too slowly off the gas)
-      align: 34_000, // (full lock and full throttle held at 46° with gas 15 000 - 30 000 let it on to 51°; 60 000 held it at 23°)
+      // (full lock and full throttle held at 32° with gas 15 000 - 60 000 held it at 23°; at 80 km/h, full counter-lock
+      // off the gas, back from 60° in 0.75 s, on full throttle in 1.3 s)
+      align: 51_000,
       damp: 30_000,
       dampMax: 60_000,
       safe: (65 * Math.PI) / 180,
