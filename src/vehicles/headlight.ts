@@ -84,6 +84,21 @@ export const HIGH_BEAM_DECAY = 1.05;
  */
 export const RIVAL_DECAY = 1.001;
 
+/**
+ * The player's lamp aimed back while a probe of the road is drawn (render/roadProbes: a hemisphere): lighting the
+ * retroreflective sheeting alone (HT2_RETRO: sent back toward the lamp as a headlight's), round - no low-beam cut-off
+ * - nothing else (the road not lit round the probe).
+ */
+export const OMNI_DECAY = 1.004;
+
+/**
+ * The player's lamp aimed ahead while a probe of the road is drawn (render/roadProbes): a low beam (a headlight's
+ * decay, as near: lit as one), but nothing within `near` m of it along its axis (eased in to the second): the probe's
+ * lit road fixed where it is, a car looking it up anywhere before the next probe (PROBES.spacing on) with it ahead of
+ * its nose, never under it.
+ */
+export const PROBE_BEAM = { decay: 1.007, near: [13, 16] };
+
 const g = (x: number) => x.toFixed(6);
 /**
  * lowBeamPattern in GLSL, toward `p` from a spot light at `lightPos` whose uniform `direction` points back at it
@@ -217,10 +232,18 @@ export function installLowBeamShader(): void {
   C.lights_pars_begin += LOW_BEAM_GLSL + GROUND_BEAM_GLSL;
   const isLamp = `abs( spotLight.decay - ${HEADLIGHT_DECAY.toFixed(4)} ) < 0.01`; // (a headlight: the player's, or a rival's)
   const isRival = `abs( spotLight.decay - ${RIVAL_DECAY.toFixed(4)} ) < 1e-4`;
+  const isOmni = `abs( spotLight.decay - ${OMNI_DECAY.toFixed(4)} ) < 1e-4`;
+  const isProbeBeam = `abs( spotLight.decay - ${PROBE_BEAM.decay.toFixed(4)} ) < 1e-4`;
   C.lights_fragment_begin = C.lights_fragment_begin.replace(
     SPOT_INFO,
     `${SPOT_INFO}
-		if ( ${isLamp} ) directLight.color *= ht2LowBeam( spotLight.position, spotLight.direction, geometryPosition );
+		if ( ${isOmni} ) {
+			#ifndef HT2_RETRO
+			directLight.color = vec3( 0.0 );
+			directLight.visible = false;
+			#endif
+		} else if ( ${isLamp} ) directLight.color *= ht2LowBeam( spotLight.position, spotLight.direction, geometryPosition );
+		if ( ${isProbeBeam} ) directLight.color *= smoothstep( ${g(PROBE_BEAM.near[0])}, ${g(PROBE_BEAM.near[1])}, - dot( geometryPosition - spotLight.position, spotLight.direction ) );
 		#ifdef HT2_RETRO
 		// (retroreflective: back toward the lamp - bright seen near it, the observation angle small: RETRO)
 		if ( ${isLamp} ) directLight.color *= 1.0 + ${g(RETRO.gain)} * smoothstep( ${g(Math.cos(RETRO.wide))}, ${g(Math.cos(RETRO.narrow))}, dot( normalize( - geometryPosition ), directLight.direction ) );

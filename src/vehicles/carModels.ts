@@ -47,6 +47,9 @@ const FILES: Partial<Record<ModelName, string>> = {
 /** The files whose tyres get a car tyre's tread (tyreTread; the trucks' stay plain). */
 const TREADED = new Set<ModelName>(['super', 'muscle', 'jdm', 'sedan', 'suv']);
 
+/** The racers' paint's roughness, in place of the file's (the traffic's keep theirs). */
+const PAINT_ROUGHNESS: Partial<Record<ModelName, number>> = { super: 0.2, muscle: 0.2, jdm: 0.2, suv: 0.2 };
+
 /**
  * Where each file's headlight glows (its flare sprite, render/lightFlares): the left lamp's, in the file's space
  * (nose toward -Z; the right lamp's mirrored), just ahead of the lamp's face. Measured off the files' head_L meshes -
@@ -146,6 +149,8 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
           const m = (o as THREE.Mesh).material as THREE.Material | undefined;
           if (m && m.side === THREE.DoubleSide) m.shadowSide = THREE.BackSide;
           if (m && (m.name === 'paint' || m.name === 'glass')) curved(o as THREE.Mesh, m.name === 'glass');
+          const rough = PAINT_ROUGHNESS[style as ModelName];
+          if (m?.name === 'paint' && rough !== undefined) (m as THREE.MeshStandardMaterial).roughness = rough;
         });
         const wheel = gltf.scene.getObjectByName('wheel') ?? null;
         wheel?.removeFromParent();
