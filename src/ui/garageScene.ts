@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { FullResBloomPass } from '../render/bloomPass';
-import { CarReflections, REFLECTED_ONLY_LAYER, REFLECTION } from '../render/carReflections';
+import { CarReflections, REFLECTED_ONLY_LAYER, REFLECTION, type ReflectionParams } from '../render/carReflections';
 import { FlarePass } from '../render/flarePass';
 import { LightFlares, updateFlareScale } from '../render/lightFlares';
 import { NpcBeams } from '../render/npcBeams';
@@ -94,8 +94,13 @@ export class GarageScene {
   private readonly mirrored = new LightFlares(this.scene, 16);
   private car: THREE.Object3D | null = null;
   private running = false;
-  /** The car's reflections of the lay-by round it (render/carReflections: its own, this renderer's). */
-  private readonly reflections = new CarReflections(REFLECTION, GARAGE_STRETCH);
+  /**
+   * The car's reflections of the lay-by round it (render/carReflections: its own, this renderer's): always the still
+   * map, drawn once per car - nothing in the lay-by moves, a live map would draw the same picture again and again.
+   */
+  private readonly reflections = new CarReflections(Object.assign(Object.create(REFLECTION) as ReflectionParams, { on: false }), GARAGE_STRETCH);
+  /** The still map to be drawn anew (a car shown: its beams on the ground in it). */
+  private redrawMap = true;
   /** The strip's lights' LIGHTS_GLOW: 0 on the screen, LIGHTS_GLOW while the reflections' map is drawn. */
   private readonly stripGlow: THREE.IUniform<number> = { value: 0 };
   private t = 0;
@@ -185,6 +190,7 @@ export class GarageScene {
     this.beams.end();
     this.scene.add(this.car);
     this.reflections.adopt(this.car, true);
+    this.redrawMap = true;
     this.resize();
     if (!this.running) {
       this.running = true;
@@ -258,7 +264,9 @@ export class GarageScene {
     (this.bokeh.uniforms as { focus: { value: number } }).focus.value = this.camera.position.distanceTo(new THREE.Vector3(0, CAM.look, 0));
     if (this.car) {
       this.stripGlow.value = LIGHTS_GLOW;
-      this.reflections.update(this.renderer, this.scene, this.car.position, Math.round(6 / REFLECTION.ownEvery), this.car); // (as the player's car in the race)
+      if (this.redrawMap) this.reflections.redraw(this.renderer, this.scene, this.car.position, this.car);
+      else this.reflections.update(this.renderer, this.scene, this.car.position, 6, this.car); // (only when retuned: its size changed)
+      this.redrawMap = false;
       this.stripGlow.value = 0;
     }
     this.composer.render();
