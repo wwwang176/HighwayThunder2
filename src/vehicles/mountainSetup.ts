@@ -181,17 +181,21 @@ export const MOUNTAIN_SETUP: MountainSetup = {
  * it holds more slide (~2°) for less speed lost, its AI's nose 0.9 m off the inside; the muscle car the most - cost
  * 0.6, less slide (~2°) for more speed lost, its AI's nose 2 m off the inside (slowed in it, it turns tighter)
  * and kicked a quarter of the way to the outside - wide in, wide out.
+ * Their AI's nose off the inside out of the bend (noseGapOut, eased in from gapFrom of the bend to its end): nearer it
+ * than going in, the room it slides out over as its nose comes round - held as far out, it was pulled back in and slid
+ * again leaving the bend (120 races: the supercar 1.5 -> 1 m, 224 -> 92 times; the muscle car 2 -> 1.5 m, 504 -> 253,
+ * more light touches of the inside wall); the jdm, 0.9 m off it, as near out as in (it does not slide again).
  */
 export const MOUNTAIN_SETUP_BY_CAR: Record<string, Partial<MountainSetup>> = {
-  'street-racer': { ai: { gas: 1, aimSlide: 0.2 } },
+  'street-racer': { ai: { gas: 1, aimSlide: 0.2, knobs: { noseGapOut: 1, gapFrom: 0.6, gapTo: 1 } } },
   'muscle-car': {
     arbRear: 1,
     brakeBias: 0,
     esc: 1,
     drift: { ...MOUNTAIN_SETUP.drift, cost: 0.6 },
-    ai: { gas: 0.9, pullLook: 1, hbPulse: 0.15, knobs: { noseGap: 2, hugEntry: -0.25 } },
+    ai: { gas: 0.9, pullLook: 1, hbPulse: 0.15, knobs: { noseGap: 2, hugEntry: -0.25, noseGapOut: 1.5, gapFrom: 0.6, gapTo: 1 } },
   },
-  jdm: { drift: { ...MOUNTAIN_SETUP.drift, cost: 0.25 }, ai: { gas: 1, aimSlide: 0.2, knobs: { noseGap: 0.9 } } },
+  jdm: { drift: { ...MOUNTAIN_SETUP.drift, cost: 0.25 }, ai: { gas: 1, aimSlide: 0.2, knobs: { noseGap: 0.9, noseGapOut: 0.9, gapFrom: 0.6, gapTo: 1 } } },
 };
 
 /** A car's mountain setup (by its id: MOUNTAIN_SETUP_BY_CAR over MOUNTAIN_SETUP). */
