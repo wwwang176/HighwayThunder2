@@ -239,13 +239,23 @@ export class Game {
   /** Off (the graphics setting), on a course: the road's probes the cars reflect (render/roadProbes), and each car's view of them. */
   private probes!: RoadProbes;
   private readonly probeViews = new Map<CarReflections, ProbeView>();
-  /** What a probe of the road leaves out: everything but the course's scenery (the cars, the traffic, their lamps' light). */
-  private readonly unseenByProbes = (): Unseen => ({
-    roots: this.scene.children.filter((o) => o !== this.courseRoot),
-    darken: true,
-    before: () => this.npcBeams.hide(),
-    after: () => this.npcBeams.show(),
-  });
+  /** What a probe of the road leaves out: everything but the course's scenery (the cars, the traffic, their lamps' and light bars' light). */
+  private readonly unseenByProbes = (): Unseen => {
+    const glows = this.beaconGlow.uniforms.glowCount;
+    const count = glows.value;
+    return {
+      roots: this.scene.children.filter((o) => o !== this.courseRoot),
+      darken: true,
+      before: () => {
+        this.npcBeams.hide();
+        glows.value = 0;
+      },
+      after: () => {
+        this.npcBeams.show();
+        glows.value = count;
+      },
+    };
+  };
   private introShot = -1;
   private flares!: LightFlares;
   readonly npcBeams = new NpcBeams();
