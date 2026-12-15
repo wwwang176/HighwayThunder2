@@ -177,11 +177,21 @@ export const MOUNTAIN_SETUP: MountainSetup = {
  * 31° / 24° before; 11 / 8 walls, 25 / 13) - the muscle car's on 1 hit the wall 35 times (12 on 0.9).
  * Aimed at the bend's exit (aimSlide), on 30 roads: the supercar 33° -> 35° (11 -> 13 walls), the jdm 27° -> 30°
  * (8 -> 7); the muscle car 12 -> 30 walls - not it.
+ * The drift's push costs each car by its power for its weight (DriftAssist.cost): the jdm the least power - cost 0.25,
+ * it holds more slide (~2°) for less speed lost, its AI's nose 0.9 m off the inside; the muscle car the most - cost
+ * 0.6, less slide (~2°) for more speed lost, its AI's nose 2 m off the inside (slowed in it, it turns tighter)
+ * and kicked a quarter of the way to the outside - wide in, wide out.
  */
 export const MOUNTAIN_SETUP_BY_CAR: Record<string, Partial<MountainSetup>> = {
   'street-racer': { ai: { gas: 1, aimSlide: 0.2 } },
-  'muscle-car': { arbRear: 1, brakeBias: 0, esc: 1, ai: { gas: 0.9, pullLook: 1, hbPulse: 0.15 } },
-  jdm: { ai: { gas: 1, aimSlide: 0.2 } },
+  'muscle-car': {
+    arbRear: 1,
+    brakeBias: 0,
+    esc: 1,
+    drift: { ...MOUNTAIN_SETUP.drift, cost: 0.6 },
+    ai: { gas: 0.9, pullLook: 1, hbPulse: 0.15, knobs: { noseGap: 2, hugEntry: -0.25 } },
+  },
+  jdm: { drift: { ...MOUNTAIN_SETUP.drift, cost: 0.25 }, ai: { gas: 1, aimSlide: 0.2, knobs: { noseGap: 0.9 } } },
 };
 
 /** A car's mountain setup (by its id: MOUNTAIN_SETUP_BY_CAR over MOUNTAIN_SETUP). */

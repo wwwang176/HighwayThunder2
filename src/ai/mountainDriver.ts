@@ -216,7 +216,7 @@ export const MOUNTAIN_DRIVER = {
     hbHug: 1,
     /** Onto the middle `toPinEarly` m before the kick (eased onto it right up to it, it came into the kick moving in). */
     toPinEarly: 26.4,
-    /** Where across it kicks: `hugEntry` of the way from the middle (0) to its room's inside edge (1). */
+    /** Where across it kicks: `hugEntry` of the way from the middle (0) to its room's inside edge (1; -1: the outside's). */
     hugEntry: 0,
     /** Onto where it kicks over this many seconds of its speed (approach m at least). */
     approachTime: 3,
