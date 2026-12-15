@@ -10,6 +10,10 @@ import { reflectShare } from './plainParts';
  * The cars' materials are not changed: each car part's material swapped for a copy of it with the map (`adopt`, kept
  * per original) - the paint's copy given a clear coat (a sharp gloss over the paint, as a car's lacquer). The copies are
  * this renderer's alone (the title's garage draws the same cars' materials with another renderer).
+ *
+ * Off (the graphics setting: `on` false), a still map: drawn whole once (redraw: the race's at each intro cut) and not
+ * again, fixed to the world (not turned with the car) - the course's sky, its far ridges or city, its lamps, round the
+ * start; the reflections that share it (`stillFrom`: the other racers' the player's) reflecting it too.
  */
 export interface ReflectionParams {
   on: boolean;
@@ -52,6 +56,11 @@ export interface ReflectionParams {
   nearestEvery: number;
   secondEvery: number;
   restEvery: number;
+  /**
+   * Off (`on` false), the paint's roughness at most this - under the still map (CarReflections: drawn once, from where
+   * the player's car stands at the start), its lamps' sheen a smaller, sharper spot.
+   */
+  stillPaintRoughness: number;
 }
 
 export const REFLECTION: ReflectionParams = {
@@ -73,6 +82,7 @@ export const REFLECTION: ReflectionParams = {
   nearestEvery: 24,
   secondEvery: 48,
   restEvery: 96,
+  stillPaintRoughness: 0.2,
 };
 
 /** The materials a car's reflecting parts have: its paint, its plain parts (glass, trim: plainParts), its rims and brake discs. */
@@ -195,11 +205,16 @@ export class CarReflections {
   /** Its copies' `reflectStretch` (1 / the stretch). */
   private readonly stretchK: THREE.IUniform<number> = { value: 1 };
 
-  /** `stretch`: its own (the garage's), in place of params.stretch. */
+  /** Its params' `on` as last retuned: changed, its map drawn anew (the live one, or the still one). */
+  private wasOn: boolean;
+
+  /** `stretch`: its own (the garage's), in place of params.stretch. `stillFrom`: off, the still map its copies reflect (none: its own). */
   constructor(
     private readonly params: ReflectionParams = REFLECTION,
     private readonly stretch: number | null = null,
+    private readonly stillFrom: CarReflections | null = null,
   ) {
+    this.wasOn = params.on;
     this.target = CarReflections.makeTarget(params.size);
     this.cam = CarReflections.makeCam(params.near, this.target);
     all.add(this);
@@ -243,6 +258,7 @@ export class CarReflections {
       const p = new THREE.MeshPhysicalMaterial();
       THREE.MeshStandardMaterial.prototype.copy.call(p, m);
       p.defines = { STANDARD: '', PHYSICAL: '' };
+      p.userData.roughness = m.roughness; // (its own: off, under the still map, at most stillPaintRoughness)
       c = p;
     } else c = m.clone();
     // (the plain parts' shader changes: a copy doesn't take them by itself; then the map's light taken out)
@@ -271,8 +287,8 @@ export class CarReflections {
   setActive(active: boolean): void {
     if (active === this.active) return;
     this.active = active;
-    if (!active) this.unready();
-    for (const c of this.allCopies()) this.tune(c);
+    if (!active && this.params.on) this.unready();
+    this.tuneAll();
   }
 
   /** Its map to be drawn whole from the start before its parts reflect it again. */
@@ -292,15 +308,26 @@ export class CarReflections {
   private tune(c: THREE.MeshStandardMaterial): void {
     const p = this.params;
     const on = p.on && this.active && this.ready;
+    // (off: the still map, once it is drawn - its own or stillFrom's - fixed to the world)
+    const from = p.on ? null : (this.stillFrom ?? this);
+    const still = !!from?.ready;
     this.stretchK.value = 1 / Math.max(1, this.stretch ?? p.stretch); // (a uniform: no shader change)
-    c.envMap = on ? this.target.texture : null;
+    c.envMap = on ? this.target.texture : still ? from!.target.texture : null;
+    if (still) c.envMapRotation.set(0, 0, 0);
     c.envMapIntensity = p.strength * reflectShare(c); // (a rim's lip, a disc: more of the map than the paint)
     if ((c as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
       const q = c as THREE.MeshPhysicalMaterial;
-      q.clearcoat = on ? p.clearcoat : 0;
+      q.clearcoat = c.envMap ? p.clearcoat : 0;
       q.clearcoatRoughness = p.clearcoatRoughness;
+      const own = (q.userData.roughness as number | undefined) ?? q.roughness;
+      q.roughness = still ? Math.min(own, p.stillPaintRoughness) : own;
     }
     c.needsUpdate = true;
+  }
+
+  /** Its copies tuned anew (its map, or the still one it shares, drawn whole or not now). */
+  private tuneAll(): void {
+    for (const c of this.allCopies()) this.tune(c);
   }
 
   /** The settings changed (the tuning panel): the copies, the map's size. */
@@ -311,8 +338,12 @@ export class CarReflections {
       this.cam = CarReflections.makeCam(this.params.near, this.target);
       this.unready();
     }
-    // (off: its map stale when on again - of where the car was then, maybe half drawn - not shown till drawn anew)
-    if (!this.params.on) this.unready();
+    // (on or off anew: the map it had stale - the live one of where the car was then, maybe half drawn; the still one
+    // turned with the car as last drawn - not shown till drawn anew)
+    if (this.params.on !== this.wasOn) {
+      this.wasOn = this.params.on;
+      this.unready();
+    }
     this.cam.children.forEach((c) => {
       const pc = c as THREE.PerspectiveCamera;
       pc.near = this.params.near;
@@ -328,7 +359,7 @@ export class CarReflections {
    * snapping back as the next is drawn. Each frame, for every car reflecting (update does it for the one drawn).
    */
   follow(): void {
-    if (!this.car || !this.drawnTurn) return;
+    if (!this.params.on || !this.car || !this.drawnTurn) return; // (off: the still map fixed to the world)
     // (the turn since: now x then^-1; three samples the map at that's inverse - the body's turn undone)
     this.car.getWorldQuaternion(TURN).multiply(INVERSE.copy(this.drawnTurn).invert());
     this.turned.setFromQuaternion(TURN);
@@ -350,7 +381,9 @@ export class CarReflections {
    * itself, hidden. The scene's shadows as they are.
    */
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, faces: number, own?: THREE.Object3D): number {
-    if (!this.params.on || !this.active || faces < 1) return 0;
+    // (off: the still map, its own, drawn till it is whole - then not again till redrawn)
+    const live = this.params.on;
+    if ((live ? !this.active : this.stillFrom || this.ready) || faces < 1) return 0;
     this.cam.position.set(at.x, at.y + this.params.lift, at.z);
     this.cam.updateMatrixWorld();
     const shadows = renderer.shadowMap.autoUpdate;
@@ -390,10 +423,11 @@ export class CarReflections {
     this.car = own ?? null;
     if (this.face === 0) {
       // (whole: its turn as drawn - follow from it; reflected from now, if not yet)
-      if (own) this.drawnTurn = own.getWorldQuaternion(this.drawnTurn ?? new THREE.Quaternion());
+      if (own && live) this.drawnTurn = own.getWorldQuaternion(this.drawnTurn ?? new THREE.Quaternion());
       if (!this.ready) {
         this.ready = true;
-        for (const c of this.allCopies()) this.tune(c);
+        this.tuneAll();
+        if (!live) for (const r of all) if (r.stillFrom === this) r.tuneAll(); // (those sharing the still map)
       }
     }
     this.follow();
@@ -403,6 +437,7 @@ export class CarReflections {
   /** The map drawn whole now, from its first face (a face part-way through dropped): update's six. How many drawn. */
   redraw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, own?: THREE.Object3D): number {
     this.face = 0;
+    if (!this.params.on) this.ready = false; // (the still map: drawn whole again, here)
     return this.update(renderer, scene, at, 6, own);
   }
 

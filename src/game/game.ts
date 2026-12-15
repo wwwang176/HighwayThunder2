@@ -1209,6 +1209,7 @@ export class Game {
     this.scene.fog = root.fog;
     root.background = null;
     root.fog = null;
+    if (!REFLECTION.on) this.reflectAllNow = true; // (off: the still map of this course drawn whole at once)
     for (const m of this.road.groundMaterials) {
       this.npcBeams.patch(m);
       this.beaconGlow.patch(m);
@@ -2308,12 +2309,19 @@ export class Game {
    * player's most often (ownEvery), then the nearest racer's, the second nearest's, the rest's.
    */
   private reflect(): void {
-    if (!REFLECTION.on) return; // (off - the graphics setting: its copies without the map, nothing to adopt or draw)
     // (the others adopted first: their parts theirs, not the player's; then the traffic round the player the
     // player's: those in the scene now - the traffic's come and go)
     const near = this.reflectOthers();
     this.reflections.adopt(this.player.mesh, true);
     this.reflections.adopt(this.scene);
+    if (!REFLECTION.on) {
+      // Off (the graphics setting): the player's still map, every car reflecting it - drawn whole round the player's
+      // car at each intro cut (and the first frame), not again in the race.
+      if (this.reflectAllNow) this.reflections.redraw(this.renderer, this.scene, this.player.mesh.position, this.player.mesh);
+      else this.reflections.update(this.renderer, this.scene, this.player.mesh.position, 6, this.player.mesh);
+      this.reflectAllNow = false;
+      return;
+    }
     const P = REFLECTION;
     if (this.reflectAllNow) {
       // (an intro's cut: every map whole now - the frame's cost hidden by the cut; their shares started afresh)
@@ -2361,7 +2369,7 @@ export class Game {
     const near: [Reflecting, number][] = [];
     for (const car of cars) {
       let r = this.othersReflect.get(car);
-      if (!r) this.othersReflect.set(car, (r = new CarReflections()));
+      if (!r) this.othersReflect.set(car, (r = new CarReflections(REFLECTION, null, this.reflections)));
       r.adopt(car.mesh, true);
       const d = car.mesh.position.distanceTo(this.player.mesh.position);
       const on = d < REFLECTION.othersWithin;
