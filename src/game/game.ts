@@ -8,7 +8,7 @@ import { POST, PostFx } from '../render/postFx';
 import { blurAmount, blurMask as emptyBlurMask, MASK_POINTS, motionCenter, type BlurMask } from '../render/speedBlur';
 import { BlurMaskView } from '../debug/blurMaskView';
 import { flameTextures } from '../render/exhaustFlames';
-import { HEADLIGHTS, OMNI_DECAY, setShadow } from '../vehicles/headlight';
+import { AIM_DOWN, BEAM_LAMP_H, HALF_ANGLE, HEADLIGHTS, OMNI_DECAY, PENUMBRA, PROBE_BEAM, setShadow } from '../vehicles/headlight';
 import { BodyInstances } from '../render/bodyInstances';
 import type { Plan } from '../ai/planner';
 import type GUI from 'lil-gui';
@@ -71,12 +71,18 @@ const MOUNTAIN_LANE = MOUNTAIN.halfWidth / 2;
 /** The highway's probes (reflections off: render/roadProbes) this far before its start and past its finish (m). */
 const PROBES_PAST = 300;
 /**
- * The player's lamps while a probe of the road is drawn (Game.unseenByProbes): each a hemisphere (`angle` rad, as far
- * as a spot light's cone goes short of square), one aimed down the road and one back, at the probe - round, together
- * (the chevron boards facing either way lit), lighting the retroreflective sheeting alone (headlight's OMNI_DECAY).
+ * The player's lamps while a probe of the road is drawn (Game.unseenByProbes), at the probe: the first both lamps' low
+ * beam down the road, as a car's there (at a lamp's height: BEAM_LAMP_H), lighting the road, the ground and the boards
+ * ahead as it would - from beyond the next probe on (headlight's PROBE_BEAM: none of its light under a car between the
+ * two, a pool there every probe a flash); the second a hemisphere aimed back (`angle` rad, as far as a spot light's cone goes short of
+ * square) lighting the retroreflective sheeting alone (headlight's OMNI_DECAY) - the boards behind (facing the other
+ * way) lit too, the road behind not (a pool there round the probe: the car's body lit from under it). Neither's
+ * shadows drawn from there.
  */
 const PROBE_LAMPS = { angle: 1.45, penumbra: 0.2 };
-const PROBE_LAMP = { at: new THREE.Vector3(), ahead: new THREE.Vector3() };
+/** How far ahead a low beam is aimed (m; AIM_DOWN under level there), as the player's car's own. */
+const BEAM_AIM = 30;
+const PROBE_LAMP = { at: new THREE.Vector3(), ahead: new THREE.Vector3(), aim: new THREE.Vector3() };
 interface LampWas {
   pos: THREE.Vector3;
   aim: THREE.Vector3;
@@ -97,13 +103,25 @@ function probeLamps(road: Centerline, s: number, car: THREE.Object3D, lamps: rea
   car.updateMatrixWorld(true);
   const was = lamps.map((l, i) => {
     const w = { pos: l.position.clone(), aim: l.target.position.clone(), angle: l.angle, penumbra: l.penumbra, decay: l.decay, intensity: l.intensity, shadow: l.shadow.intensity };
-    car.worldToLocal(l.position.copy(P.at));
-    car.worldToLocal(l.target.position.copy(P.at).addScaledVector(P.ahead, i % 2 ? -10 : 10));
-    l.angle = PROBE_LAMPS.angle;
-    l.penumbra = PROBE_LAMPS.penumbra;
-    l.decay = OMNI_DECAY;
-    l.intensity = HEADLIGHTS.pair / 2;
-    l.shadow.intensity = 0; // (its shadows not drawn from there)
+    if (i % 2 === 0) {
+      // (the low beam: aimed AIM_DOWN, BEAM_AIM m ahead)
+      P.aim.copy(P.at).setY(P.at.y - PROBES.height + BEAM_LAMP_H);
+      car.worldToLocal(l.position.copy(P.aim));
+      P.aim.addScaledVector(P.ahead, BEAM_AIM).y -= Math.tan(AIM_DOWN) * BEAM_AIM;
+      car.worldToLocal(l.target.position.copy(P.aim));
+      l.angle = HALF_ANGLE;
+      l.penumbra = PENUMBRA;
+      l.decay = PROBE_BEAM.decay;
+      l.intensity = HEADLIGHTS.pair;
+    } else {
+      car.worldToLocal(l.position.copy(P.at));
+      car.worldToLocal(l.target.position.copy(P.at).addScaledVector(P.ahead, -10));
+      l.angle = PROBE_LAMPS.angle;
+      l.penumbra = PROBE_LAMPS.penumbra;
+      l.decay = OMNI_DECAY;
+      l.intensity = HEADLIGHTS.pair / 2;
+    }
+    l.shadow.intensity = 0;
     return w;
   });
   car.updateMatrixWorld(true);
