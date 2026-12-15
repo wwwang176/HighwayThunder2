@@ -8,7 +8,7 @@ import { POST, PostFx } from '../render/postFx';
 import { blurAmount, blurMask as emptyBlurMask, MASK_POINTS, motionCenter, type BlurMask } from '../render/speedBlur';
 import { BlurMaskView } from '../debug/blurMaskView';
 import { flameTextures } from '../render/exhaustFlames';
-import { HEADLIGHTS, setShadow } from '../vehicles/headlight';
+import { HEADLIGHTS, OMNI_DECAY, setShadow } from '../vehicles/headlight';
 import { BodyInstances } from '../render/bodyInstances';
 import type { Plan } from '../ai/planner';
 import type GUI from 'lil-gui';
@@ -70,6 +70,59 @@ const MOUNTAIN_RIVALS = COURSE_RIVALS.mountain;
 const MOUNTAIN_LANE = MOUNTAIN.halfWidth / 2;
 /** The highway's probes (reflections off: render/roadProbes) this far before its start and past its finish (m). */
 const PROBES_PAST = 300;
+/**
+ * The player's lamps while a probe of the road is drawn (Game.unseenByProbes): each a hemisphere (`angle` rad, as far
+ * as a spot light's cone goes short of square), one aimed down the road and one back, at the probe - round, together
+ * (the chevron boards facing either way lit), lighting the retroreflective sheeting alone (headlight's OMNI_DECAY).
+ */
+const PROBE_LAMPS = { angle: 1.45, penumbra: 0.2 };
+const PROBE_LAMP = { at: new THREE.Vector3(), ahead: new THREE.Vector3() };
+interface LampWas {
+  pos: THREE.Vector3;
+  aim: THREE.Vector3;
+  angle: number;
+  penumbra: number;
+  decay: number;
+  intensity: number;
+  shadow: number;
+}
+
+/** The player's `lamps` (children of `car`, in the world where it is) put at the probe at s (PROBE_LAMPS): as they were. */
+function probeLamps(road: Centerline, s: number, car: THREE.Object3D, lamps: readonly THREE.SpotLight[]): LampWas[] {
+  const P = PROBE_LAMP;
+  const c = road.center(s);
+  const f = road.forwardWorld(0, s);
+  P.at.set(c.x, road.surfaceHeight(s, 0) + PROBES.height, c.z);
+  P.ahead.set(f.x, 0, f.z);
+  car.updateMatrixWorld(true);
+  const was = lamps.map((l, i) => {
+    const w = { pos: l.position.clone(), aim: l.target.position.clone(), angle: l.angle, penumbra: l.penumbra, decay: l.decay, intensity: l.intensity, shadow: l.shadow.intensity };
+    car.worldToLocal(l.position.copy(P.at));
+    car.worldToLocal(l.target.position.copy(P.at).addScaledVector(P.ahead, i % 2 ? -10 : 10));
+    l.angle = PROBE_LAMPS.angle;
+    l.penumbra = PROBE_LAMPS.penumbra;
+    l.decay = OMNI_DECAY;
+    l.intensity = HEADLIGHTS.pair / 2;
+    l.shadow.intensity = 0; // (its shadows not drawn from there)
+    return w;
+  });
+  car.updateMatrixWorld(true);
+  return was;
+}
+
+function lampsBack(car: THREE.Object3D, lamps: readonly THREE.SpotLight[], was: readonly LampWas[]): void {
+  lamps.forEach((l, i) => {
+    const w = was[i];
+    l.position.copy(w.pos);
+    l.target.position.copy(w.aim);
+    l.angle = w.angle;
+    l.penumbra = w.penumbra;
+    l.decay = w.decay;
+    l.intensity = w.intensity;
+    l.shadow.intensity = w.shadow;
+  });
+  car.updateMatrixWorld(true);
+}
 /** The rivals' grid on the mountain road (d, s): beside the player, and a row behind. */
 const MOUNTAIN_GRID: [number, number][] = [
   [-MOUNTAIN_LANE, -3],
@@ -114,7 +167,7 @@ import { engineOf, type EngineKind } from '../audio/engineCatalog';
 import type { SirenSource } from '../audio/sound';
 import { trafficEngine, type TrafficGearing } from '../audio/spatial';
 import { CarReflections, REFLECTION, type ProbeView, type Unseen } from '../render/carReflections';
-import { RoadProbes } from '../render/roadProbes';
+import { PROBES, RoadProbes } from '../render/roadProbes';
 
 /** The rivals' colours, for the HUD. */
 const RIVAL_CSS = RIVAL_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -239,20 +292,30 @@ export class Game {
   /** Off (the graphics setting), on a course: the road's probes the cars reflect (render/roadProbes), and each car's view of them. */
   private probes!: RoadProbes;
   private readonly probeViews = new Map<CarReflections, ProbeView>();
-  /** What a probe of the road leaves out: everything but the course's scenery (the cars, the traffic, their lamps' and light bars' light). */
-  private readonly unseenByProbes = (): Unseen => {
+  /**
+   * What a probe of the road at `s` leaves out: everything but the course's scenery (the cars, the traffic, their
+   * lamps' and light bars' light) - but the player's headlights, put at the probe lighting the chevron boards and
+   * the rail's reflectors round it (probeLamps), put back after.
+   */
+  private readonly unseenByProbes = (s: number): Unseen => {
     const glows = this.beaconGlow.uniforms.glowCount;
     const count = glows.value;
+    const car = this.player.mesh;
+    const lamps = this.player.headlights;
+    let was: LampWas[] = [];
     return {
       roots: this.scene.children.filter((o) => o !== this.courseRoot),
       darken: true,
+      lit: lamps,
       before: () => {
         this.npcBeams.hide();
         glows.value = 0;
+        was = probeLamps(this.roadLine, s, car, lamps);
       },
       after: () => {
         this.npcBeams.show();
         glows.value = count;
+        lampsBack(car, lamps, was);
       },
     };
   };

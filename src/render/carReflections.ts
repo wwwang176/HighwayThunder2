@@ -243,11 +243,12 @@ export function retuneReflections(): void {
 /**
  * What a drawing round a point leaves out besides what the reflections always do (leaveOutOfReflections): the drawn
  * things under `roots`; `darken`, their lights at nothing too (hidden, the scene's lights changing in number, every
- * material's shaders anew); `before` and `after` round it (something else of theirs put out and back).
+ * material's shaders anew) but those `lit`; `before` and `after` round it (something else of theirs put out and back).
  */
 export interface Unseen {
   roots: readonly THREE.Object3D[];
   darken?: boolean;
+  lit?: readonly THREE.Light[];
   before?: () => void;
   after?: () => void;
 }
@@ -295,7 +296,8 @@ export class RoundDrawing {
       root.traverseVisible((o) => {
         const d = o as THREE.Mesh & THREE.Sprite & THREE.Points & THREE.Line;
         if (d.isMesh || d.isSprite || d.isPoints || d.isLine) hidden.push(o);
-        else if (unseen.darken && (o as THREE.Light).isLight) dark.set(o as THREE.Light, (o as THREE.Light).intensity);
+        else if (unseen.darken && (o as THREE.Light).isLight && !unseen.lit?.includes(o as THREE.Light))
+          dark.set(o as THREE.Light, (o as THREE.Light).intensity);
       });
     const glows = new Map<THREE.IUniform<number>, number>(); // (as they were; a material may be shared)
     HEIGHTED.length = 0;

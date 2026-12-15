@@ -84,6 +84,13 @@ export const HIGH_BEAM_DECAY = 1.05;
  */
 export const RIVAL_DECAY = 1.001;
 
+/**
+ * The player's lamps while a probe of the road is drawn (render/roadProbes: one ahead, one back, each a hemisphere):
+ * lighting the retroreflective sheeting alone (HT2_RETRO: sent back toward the lamp as a headlight's), round - no
+ * low-beam cut-off - nothing else (the road not lit round the probe).
+ */
+export const OMNI_DECAY = 1.004;
+
 const g = (x: number) => x.toFixed(6);
 /**
  * lowBeamPattern in GLSL, toward `p` from a spot light at `lightPos` whose uniform `direction` points back at it
@@ -217,10 +224,16 @@ export function installLowBeamShader(): void {
   C.lights_pars_begin += LOW_BEAM_GLSL + GROUND_BEAM_GLSL;
   const isLamp = `abs( spotLight.decay - ${HEADLIGHT_DECAY.toFixed(4)} ) < 0.01`; // (a headlight: the player's, or a rival's)
   const isRival = `abs( spotLight.decay - ${RIVAL_DECAY.toFixed(4)} ) < 1e-4`;
+  const isOmni = `abs( spotLight.decay - ${OMNI_DECAY.toFixed(4)} ) < 1e-4`;
   C.lights_fragment_begin = C.lights_fragment_begin.replace(
     SPOT_INFO,
     `${SPOT_INFO}
-		if ( ${isLamp} ) directLight.color *= ht2LowBeam( spotLight.position, spotLight.direction, geometryPosition );
+		if ( ${isOmni} ) {
+			#ifndef HT2_RETRO
+			directLight.color = vec3( 0.0 );
+			directLight.visible = false;
+			#endif
+		} else if ( ${isLamp} ) directLight.color *= ht2LowBeam( spotLight.position, spotLight.direction, geometryPosition );
 		#ifdef HT2_RETRO
 		// (retroreflective: back toward the lamp - bright seen near it, the observation angle small: RETRO)
 		if ( ${isLamp} ) directLight.color *= 1.0 + ${g(RETRO.gain)} * smoothstep( ${g(Math.cos(RETRO.wide))}, ${g(Math.cos(RETRO.narrow))}, dot( normalize( - geometryPosition ), directLight.direction ) );

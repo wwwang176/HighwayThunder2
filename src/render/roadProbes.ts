@@ -11,9 +11,10 @@ export interface ProbeCourse {
 
 /**
  * The road's probes (reflections off, on a course): cube maps drawn at points along the road's centre line, ahead of
- * the player, of what stands along it (not what moves: the cars, the traffic, their lamps' light) - each car's parts
- * looking up the two either side of it (render/carReflections' PROBE_PARS: toward where the reflected ray meets the
- * road).
+ * the player, of what stands along it (not what moves: the cars, the traffic, their lamps' light) - lit as a car's own
+ * headlights light it, the car standing there facing down the road (the chevron boards, the rail's reflectors: lit by
+ * nothing else) - each car's parts looking up the two either side of it (render/carReflections' PROBE_PARS: toward
+ * where the reflected ray meets the road).
  *
  * - `height`: over the road's surface (m): the cars' own maps' (their origin, REFLECTION.lift over it).
  * - `spacing`: m apart, the same on a straight as in a hairpin - drawn a second by a car's speed (on the highway at
@@ -98,9 +99,9 @@ export class RoadProbes {
    * Kept round the player at `s`: the probes of the stations from the one behind to PROBES.ahead ahead, drawn as
    * owed, the nearest first - a face a frame and the next frame its blurring; two faces a frame and the blurring with
    * the last, once fewer than half of those ahead are drawn. `now` (an intro's cut, a reset, a new race), or the two
-   * round the player not drawn: those two drawn whole at once. `unseen`: what moves.
+   * round the player not drawn: those two drawn whole at once. `unseen`: what moves, for a probe drawn at a station (s).
    */
-  update(scene: THREE.Scene, s: number, now: boolean, unseen: () => Unseen): void {
+  update(scene: THREE.Scene, s: number, now: boolean, unseen: (s: number) => Unseen): void {
     const course = this.course;
     if (!course) return;
     const i = this.stationAt(s);
@@ -127,7 +128,7 @@ export class RoadProbes {
     const slotOf = (j: number) => this.slots.find((k) => k.station === j)!;
     const round2 = want.slice(0, 2).map(slotOf);
     if (now || round2.some((k) => !k.ready)) {
-      for (const k of round2) if (now || !k.ready) this.drawWhole(scene, k, unseen());
+      for (const k of round2) if (now || !k.ready) this.drawWhole(scene, k, unseen(this.stations[k.station]));
       return;
     }
     const ahead = want.slice(2, PROBES.ahead + 1).map(slotOf);
@@ -143,7 +144,7 @@ export class RoadProbes {
     }
     const k = this.drawing;
     if (!k) return;
-    this.round.draw(this.renderer, scene, k.pos, behind ? 2 : 1, REFLECTION.windows, unseen());
+    this.round.draw(this.renderer, scene, k.pos, behind ? 2 : 1, REFLECTION.windows, unseen(this.stations[k.station]));
     if (this.round.face === 0) {
       this.drawing = null;
       if (behind) this.blur(k);
