@@ -119,7 +119,9 @@ describe('mountainSetup', () => {
 
   it('drift assist on every car (sliding, the car left to the driver); none on the highway', () => {
     for (const spec of [STREET_RACER, MUSCLE_CAR, JDM_CAR]) {
-      expect(mountainSetup(spec.params, mountainSetupOf(spec.id)).drift).toEqual({ ...MOUNTAIN_SETUP.drift, ai: mountainSetupOf(spec.id).ai });
+      const s = mountainSetupOf(spec.id);
+      expect(mountainSetup(spec.params, s).drift).toEqual({ ...s.drift, ai: s.ai });
+      expect({ ...s.drift, cost: MOUNTAIN_SETUP.drift.cost }).toEqual(MOUNTAIN_SETUP.drift); // (the push's cost each car's own)
       expect(spec.params.drift).toBeUndefined();
     }
     expect(MOUNTAIN_SETUP.drift.full).toBeGreaterThan(MOUNTAIN_SETUP.drift.from);

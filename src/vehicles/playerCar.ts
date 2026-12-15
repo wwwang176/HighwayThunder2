@@ -4,7 +4,7 @@ import { PHYSICS_DT } from '../config';
 import { laneCenter } from '../road/coords';
 import { Centerline, STRAIGHT_ROAD } from '../road/centerline';
 import { EntityRef, PLAYER_GROUPS, PhysicsWorld, RIVAL_GROUPS } from '../physics/physicsWorld';
-import { arcadeEnterFrom, arcadeShare, arcadeTurn, CarParams, DriveInput, driveCommand, DriveMode, drivenOmega, escPowerTrim, escTargetYawRate, escTorque, freeDrag, freeRevs, Gearbox, revsFalling, heelToeRevs, HEEL_TOE, rollInfluenceAt, shuntRevs, limiterBounce, LIMITER_SHARE, SHUNT_MIN_SPEED, SHUNT_OFF, SHUNT_ON, smoothSteer, aeroGripScale, pressureGripScale, steerAngle, tractionTrim, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftInto, driftHeld, driftFollow, driftSpin } from './handling';
+import { arcadeEnterFrom, arcadeShare, arcadeTurn, CarParams, DriveInput, driveCommand, DriveMode, drivenOmega, escPowerTrim, escTargetYawRate, escTorque, freeDrag, freeRevs, Gearbox, revsFalling, heelToeRevs, HEEL_TOE, rollInfluenceAt, shuntRevs, limiterBounce, LIMITER_SHARE, SHUNT_MIN_SPEED, SHUNT_OFF, SHUNT_ON, smoothSteer, aeroGripScale, pressureGripScale, steerAngle, tractionTrim, driftShare, driftSpeed, driftEsc, driftDrive, driftLimit, driftCarve, driftCarveCost, driftInto, driftHeld, driftFollow, driftSpin } from './handling';
 import { CarSpec, CarStyle, STREET_RACER } from './cars';
 import { Nitro, NITRO } from './nitro';
 import { outlineOf, reachAhead } from './outline';
@@ -715,6 +715,12 @@ export class PlayerCar {
       // (the player's arcade drift: the tyres' push, as much as they are on the ground)
       const k = this.body.mass() * a * dt * (this.arcadeDrift && p.drift.arcade ? this.grounded() : 1);
       this.body.applyImpulse({ x: k * (pl * Math.sin(h) + pt * Math.cos(h)), y: 0, z: k * (-pl * Math.cos(h) + pt * Math.sin(h)) }, true);
+      // ...and paid for: slowed against its motion, the more the more sideways it slides (driftCarveCost), never past a stop
+      const cost = driftCarveCost(slide, p.drift);
+      if (cost > 0) {
+        const slow = Math.min(k * cost, (this.body.mass() * sp) / 2) / sp;
+        this.body.applyImpulse({ x: -lv.x * slow, y: 0, z: -lv.z * slow }, true);
+      }
     }
     if (sp > 0.1) {
       const drag = p.dragK * sp * dt;

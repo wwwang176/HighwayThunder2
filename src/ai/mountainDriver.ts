@@ -76,8 +76,7 @@ export const MOUNTAIN_DRIVER = {
   brakeRamp: 5,
   /**
    * Drifting round every hairpin (the player's way: for show, slower or not; pulling the handbrake, sliding hard) -
-   * its tight run (tighter than R `tight`): slowed for it first (`latDrift` m/s² round the bend's radius, plus
-   * `kickLoss` m/s the kick takes, braked down to that at `brake` m/s²), the handbrake pulled `kickEarly` s before
+   * its tight run (tighter than R `tight`): slowed for it by its line's own speed (speedAt), the handbrake pulled `kickEarly` s before
    * it for `kickTime` s with the wheel `kickSteer` in, then the slide held by the wheel and the line by the throttle
    * and the handbrake (driveRaw), back to following its line once its nose is round. Not under `minSpeed` (m/s). Its
    * slide past `catchAt` (rad): caught - following its line (counter-steering).
@@ -102,11 +101,6 @@ export const MOUNTAIN_DRIVER = {
     recoverSteer: 0.5,
     minSpeed: 30 / 3.6,
     catchAt: 0.75,
-    latDrift: 22,
-    kickLoss: 2.5,
-    // (its braking down to a hairpin's speed, m/s² - into it as fast either way, only later: at 5, ~0.5 g, it was off
-    // the throttle 100-200 m out)
-    brake: 7.5,
     lineYawDamp: 0.1,
     steerRate: 5,
     kickSlide: 0,
@@ -162,13 +156,20 @@ export const MOUNTAIN_DRIVER = {
      * the car's own less `hugHead`: room to lift and to add), the slide `hugSlideK` rad more; the handbrake on while it
      * will be over `hbOn` m wide, kept on to `hbOff`, `hbLeast` to `hbMost` s, `hbGap` s apart. Its corner `guardLook`
      * s on within `guardAt` m of the edge: off the throttle `guardGasK` and the wheel `guardSteerK` a metre. Its wheel
-     * turned up to `steerRateDrift` a second drifting. Slowed for the bend's radius on its path (`noseGap` in from the
-     * edge, its body `hugReach` m across at its slide).
+     * turned up to `steerRateDrift` a second drifting.
      */
     // (the knobs from hugIn on as searched on the flat hairpins, 2026-12-01: training/zzHugSearch, all three cars on the
     // one set - its #194 - no wall touches, 0.44-1.53 m off the inside in a bend's second half, as fast or faster)
     inside: 1,
-    noseGap: 0.5,
+    noseGap: 1.5,
+    /**
+     * Its gap off the inside as it comes out (m; negative: noseGap all the way): eased from noseGap to it between
+     * `gapFrom` and `gapTo` of the way round - wide in and tight out (outside-outside-inside), or tight in and thrown
+     * out (inside-inside-outside). Slowed for the tighter of the two.
+     */
+    noseGapOut: -1,
+    gapFrom: 0.35,
+    gapTo: 0.85,
     hugIn: 0.23,
     hugLook: 0.5,
     hugHead: 0.05,
@@ -185,7 +186,6 @@ export const MOUNTAIN_DRIVER = {
     guardGasK: 1.5,
     guardSteerK: 1.72,
     steerRateDrift: 8,
-    hugReach: 2,
     /** No handbrake for it in the kick's first `hbAfter` s (the kick moves it in); wide `hbConfirm` s on too, to pull. */
     hbAfter: 0.4,
     hbConfirm: 1,
@@ -214,12 +214,10 @@ export const MOUNTAIN_DRIVER = {
     hugWheelK: 1.27,
     hugAOut: 4.33,
     hbHug: 1,
-    /** Slowed for the hairpin as if drifting round at this (m/s², latDrift's): radius ~ v²/20 measured, its path tighter. */
-    hugLat: 20.1,
     /** Onto the middle `toPinEarly` m before the kick (eased onto it right up to it, it came into the kick moving in). */
     toPinEarly: 26.4,
-    /** Where across it kicks: `hugEntry` of the way from the middle (0) to its room's inside edge (1). */
-    hugEntry: 0.5,
+    /** Where across it kicks: `hugEntry` of the way from the middle (0) to its room's inside edge (1; -1: the outside's). */
+    hugEntry: 0,
     /** Onto where it kicks over this many seconds of its speed (approach m at least). */
     approachTime: 3,
     /** ...there toPinEarly m before the kick, or this share of the way if nearer; across no steeper than this (tan, ~5°). */
@@ -452,32 +450,10 @@ export class MountainDriver implements RivalDriver {
     return lineAt(this.line, s).kappa + (b(s + h) - 2 * b(s) + b(s - h)) / (h * h);
   }
 
-  /**
-   * The speed it aims at at s going v (m/s): its line's a moment ahead (lead), no faster than it can brake down
-   * from for the next hairpins (drifting round them: drift.latDrift round the bend's radius, plus what the kick takes).
-   */
+  /** The speed it aims at at s going v (m/s): its line's a moment ahead (lead) - its hairpins in it too. */
   refSpeed(s: number, v: number): number {
     const T = MOUNTAIN_DRIVER;
-    return Math.min(this.speedAt(Math.max(0, s) + Math.max(T.leadMin, T.lead * v)), this.hairpinCap(s, v));
-  }
-
-  /** No faster at s going v than it can brake down from for the next hairpins (m/s; Infinity: none near). */
-  private hairpinCap(s: number, v: number): number {
-    const D = this.dk;
-    let target = Infinity;
-    if (!this.road) return target;
-    for (const h of this.hairpins) {
-      if (h === this.done || h.to < s || h.from - s > 200) continue;
-      // (drifting, it turns at about latDrift m/s² (measured, flat: 17-23): round the bend's radius as fast as that,
-      // plus what the kick takes off)
-      const k = Math.abs(this.road.curvature((h.from + h.to) / 2));
-      // (hugging the inside: round its path's radius - the edge's, less its gap and its body across)
-      const r = D.inside ? 1 / k - (roadEdges(this.road).at((h.from + h.to) / 2, h.dir) - D.noseGap - D.hugReach) : 1 / k;
-      const most = Math.sqrt((D.inside ? D.hugLat : D.latDrift) * Math.max(5, r)) + D.kickLoss;
-      const toIt = Math.max(0, h.from - v * D.kickEarly - s); // (to where it kicks)
-      target = Math.min(target, Math.sqrt(most * most + 2 * D.brake * toIt));
-    }
-    return target;
+    return this.speedAt(Math.max(0, s) + Math.max(T.leadMin, T.lead * v));
   }
 
   /** The next hairpin's kick point from s going v (s, m), or null: none left (its drift starts there). */
@@ -526,10 +502,12 @@ export class MountainDriver implements RivalDriver {
 
   /** Its drift's knobs: MOUNTAIN_DRIVER.drift's, its car's own over them (DriftAssist.ai.knobs) - as of its last drive. */
   private dk: typeof MOUNTAIN_DRIVER.drift = MOUNTAIN_DRIVER.drift;
+  /** Its own drift knobs over its car's (the arc it drifts round a hairpin on: noseGap, hugEntry); null: none. */
+  arc: Partial<typeof MOUNTAIN_DRIVER.drift> | null = null;
 
   drive(self: SelfState, others: TrafficBox[], p: CarParams = DEFAULT_CAR): DriveInput {
     const own = p.drift?.ai?.knobs;
-    this.dk = own ? { ...MOUNTAIN_DRIVER.drift, ...own } : MOUNTAIN_DRIVER.drift;
+    this.dk = own || this.arc ? { ...MOUNTAIN_DRIVER.drift, ...own, ...this.arc } : MOUNTAIN_DRIVER.drift;
     const input = this.driveRaw(self, others, p);
     const D = this.dk;
     // (hugging the inside, drifting: its wheel quicker - on its line as ever, its network trained on it)
@@ -676,8 +654,7 @@ export class MountainDriver implements RivalDriver {
     // (out of a drift, the wheel gently: turned hard, the drift assist slid it again and it swung wall to wall)
     const most = D.recoverSteer + (1 - D.recoverSteer) * (1 - this.recover / D.recover); // (out of a drift: back to all of it gradually)
     const steer = Math.max(-most, Math.min(most, angle / steerRange(v, p)));
-    // Slowed for a hairpin first, the handbrake pulled coming into it, the wheel turned in.
-    target = Math.min(target, this.hairpinCap(self.s, v));
+    // (the handbrake pulled coming into a hairpin, the wheel turned in)
     // (a planner's cap: following a car it cannot get by, a tighter path than its line's)
     if (this.external) target = Math.min(target, this.external.vAt(self.s + Math.max(T.leadMin, T.lead * v)));
     const pedals = speedPedals(target, self.vLong, T.gasRamp, T.brakeRamp);
@@ -720,7 +697,12 @@ export class MountainDriver implements RivalDriver {
         if (D.inside) {
           const u = Math.max(0, Math.min(1, (x - pin.from) / (D.hugIn * (pin.to - pin.from))));
           const w = u * u * (3 - 2 * u);
-          return this.entryD * (1 - w) + pin.dir * (edges.at(x, pin.dir) - D.noseGap - reach + corr) * w;
+          let gap = D.noseGap;
+          if (D.noseGapOut >= 0) {
+            const g = Math.max(0, Math.min(1, ((x - pin.from) / (pin.to - pin.from) - D.gapFrom) / (D.gapTo - D.gapFrom)));
+            gap += (D.noseGapOut - D.noseGap) * g * g * (3 - 2 * g);
+          }
+          return this.entryD * (1 - w) + pin.dir * (edges.at(x, pin.dir) - gap - reach + corr) * w;
         }
         const u = Math.max(0, Math.min(1, (x - pin.from) / (D.mergeFrac * (pin.to - pin.from))));
         let d = this.entryD - this.entryD * u * u * (3 - 2 * u);
