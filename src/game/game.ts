@@ -68,6 +68,8 @@ type Reflecting = [CarReflections, THREE.Object3D];
 const MOUNTAIN_RIVALS = COURSE_RIVALS.mountain;
 /** The mountain road: the player's lane (d), where its grid is (s); below the road this far, a car has fallen off (put back). */
 const MOUNTAIN_LANE = MOUNTAIN.halfWidth / 2;
+/** The highway's probes (reflections off: render/roadProbes) this far before its start and past its finish (m). */
+const PROBES_PAST = 300;
 /** The rivals' grid on the mountain road (d, s): beside the player, and a row behind. */
 const MOUNTAIN_GRID: [number, number][] = [
   [-MOUNTAIN_LANE, -3],
@@ -111,7 +113,8 @@ import type { EarPose } from '../audio/pan';
 import { engineOf, type EngineKind } from '../audio/engineCatalog';
 import type { SirenSource } from '../audio/sound';
 import { trafficEngine, type TrafficGearing } from '../audio/spatial';
-import { CarReflections, REFLECTION } from '../render/carReflections';
+import { CarReflections, REFLECTION, type ProbeView, type Unseen } from '../render/carReflections';
+import { RoadProbes } from '../render/roadProbes';
 
 /** The rivals' colours, for the HUD. */
 const RIVAL_CSS = RIVAL_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -233,6 +236,16 @@ export class Game {
   private othersDue = 0;
   /** Every reflecting car's map to be drawn whole this frame (an intro's cut: the cars elsewhere, or seen close); the intro's shot last frame. */
   private reflectAllNow = false;
+  /** Off (the graphics setting), on a course: the road's probes the cars reflect (render/roadProbes), and each car's view of them. */
+  private probes!: RoadProbes;
+  private readonly probeViews = new Map<CarReflections, ProbeView>();
+  /** What a probe of the road leaves out: everything but the course's scenery (the cars, the traffic, their lamps' light). */
+  private readonly unseenByProbes = (): Unseen => ({
+    roots: this.scene.children.filter((o) => o !== this.courseRoot),
+    darken: true,
+    before: () => this.npcBeams.hide(),
+    after: () => this.npcBeams.show(),
+  });
   private introShot = -1;
   private flares!: LightFlares;
   readonly npcBeams = new NpcBeams();
@@ -439,6 +452,7 @@ export class Game {
     this.renderer.toneMappingExposure = 0.95;
     container.appendChild(this.renderer.domElement);
     this.post = new PostFx(this.renderer, this.scene, this.camera);
+    this.probes = new RoadProbes(this.renderer);
     this.flares = new LightFlares(this.post.flares.scene, 2000, this.post.flares.depth); // (faded by how hidden, not cut)
     this.player = new PlayerCar(physics, this.scene);
     this.player.surfaceGrip = surfaceGrip;
@@ -1048,6 +1062,9 @@ export class Game {
     this.rivals.setRoad(this.roadLine);
     this.police?.setRoad(this.roadLine);
     this.road.setRoad(this.roadLine);
+    // (the probes along it - past its start and finish as far as it is laid; none on the practice ground: the still map)
+    const [before, after] = this.mountain ? [MOUNTAIN.before, MOUNTAIN.after] : [PROBES_PAST, PROBES_PAST];
+    this.probes.setCourse(this.skidpad ? null : { road: this.roadLine, from: -before, to: this.courseLength + after });
     this.gate.setRoad(this.roadLine);
     this.minimap?.setRoad(this.roadLine, this.courseLength);
     // (the player's AI - the I key, past the finish - on the mountain road: its line worked out for this road)
@@ -1209,7 +1226,7 @@ export class Game {
     this.scene.fog = root.fog;
     root.background = null;
     root.fog = null;
-    if (!REFLECTION.on) this.reflectAllNow = true; // (off: the still map of this course drawn whole at once)
+    if (!REFLECTION.on) this.reflectAllNow = true; // (off: the course's probes, or the still map, drawn whole at once)
     for (const m of this.road.groundMaterials) {
       this.npcBeams.patch(m);
       this.beaconGlow.patch(m);
@@ -2314,6 +2331,16 @@ export class Game {
     const near = this.reflectOthers();
     this.reflections.adopt(this.player.mesh, true);
     this.reflections.adopt(this.scene);
+    if (!REFLECTION.on && this.probes.active) {
+      // Off (the graphics setting), on a course: the road's probes, drawn ahead of the player - each car looking up
+      // the two round it.
+      this.probes.update(this.scene, this.player.s, this.reflectAllNow, this.unseenByProbes);
+      this.reflectAllNow = false;
+      this.reflections.probe(this.probes.view(this.player.s, this.viewOf(this.reflections)));
+      for (const [car, r] of this.othersReflect) r.probe(this.probes.view(car.s, this.viewOf(r)));
+      return;
+    }
+    for (const r of [this.reflections, ...this.othersReflect.values()]) r.probe(null);
     if (!REFLECTION.on) {
       // Off (the graphics setting): the player's still map, every car reflecting it - drawn whole round the player's
       // car at each intro cut (and the first frame), not again in the race.
@@ -2357,12 +2384,20 @@ export class Game {
     for (const [r] of near) r.follow(); // (each car's map turned with it since it was drawn)
   }
 
+  /** A reflection's view of the road's probes (filled each frame). */
+  private viewOf(r: CarReflections): ProbeView {
+    let v = this.probeViews.get(r);
+    if (!v) this.probeViews.set(r, (v = RoadProbes.newView()));
+    return v;
+  }
+
   /** The rivals' and police cars' reflections kept (made, let go, on near the player, off further): those on, nearest first. */
   private reflectOthers(): Reflecting[] {
     const cars = [...this.rivals.list.map((r) => r.car), ...(this.police?.list ?? []).map((p) => p.car)];
     for (const [car, r] of this.othersReflect) {
       if (cars.includes(car)) continue;
       r.dispose();
+      this.probeViews.delete(r);
       this.othersReflect.delete(car);
       this.othersOwed.delete(r);
     }

@@ -98,6 +98,22 @@ reflectedLight.directDiffuse += BRDF_Lambert( diffuseColor.rgb ) * npcBeamIrradi
     this.n = 0;
   }
 
+  /** None painted (a probe of the road drawn: what moves and its light left out) till shown again: their count and the rivals' lamps' tint as they were. */
+  hide(): void {
+    const u = this.uniforms;
+    this.shown = u.beamCount.value;
+    this.tint.copy(u.ht2GroundTint.value);
+    u.beamCount.value = 0;
+    u.ht2GroundTint.value.setRGB(0, 0, 0);
+  }
+
+  show(): void {
+    this.uniforms.beamCount.value = this.shown;
+    this.uniforms.ht2GroundTint.value.copy(this.tint);
+  }
+  private shown = 0;
+  private readonly tint = new THREE.Color();
+
   /** Offer one vehicle body's beam (call after its matrix is updated). */
   add(root: THREE.Object3D, camX: number, camZ: number): void {
     const spot = root.userData.beam as BeamSpot | undefined;
