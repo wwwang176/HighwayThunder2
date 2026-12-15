@@ -13,8 +13,8 @@ import fs from 'fs';
 const BLACK_UV = [76.5 / 1024, 224.5 / 1024];
 /** The JDM's mirrors: its paint triangles wholly in this box (|x| over `x`), and the point they're placed by. */
 const FROM = { x: 0.735, y: [0.25, 0.42], z: [-0.53, -0.34], at: [0.762, 0.285, -0.43] };
-/** Where that point goes on this car (|x|, y, z) and the mirrors' size here (the files' scales evened out). */
-const TO = { at: [0.795, 0.33, -0.45], scale: 0.95 };
+/** Where that point goes on this car (|x|, y, z: the mirror ahead of the side window, its foot on the door's shoulder) and the mirrors' size here. */
+const TO = { at: [0.8, 0.3, -0.49], scale: 1.25 };
 
 const args = process.argv.slice(2);
 const target = args[0];
