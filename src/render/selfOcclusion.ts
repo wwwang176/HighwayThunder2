@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HIGH_BEAM_DECAY } from '../vehicles/headlight';
 
 /**
  * A car's body blocking its own reflections. The cars' reflections (carReflections) are maps drawn from the car's
@@ -371,6 +372,9 @@ export function selfOccluded(m: THREE.Material): boolean {
 
 const DEFINE = '#define SELF_OCCLUSION\n';
 const POINT_INFO = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
+const SPOT_INFO = 'getSpotLightInfo( spotLight, geometryPosition, directLight );';
+/** A car's lamp's spot light (headlight: decay HEADLIGHT_DECAY to HIGH_BEAM_DECAY) by its decay under this; the street lamps', the helicopter's 1.6. */
+const CAR_LAMP_DECAY = HIGH_BEAM_DECAY + 0.01;
 
 const VERTEX_PARS = `
 attribute vec3 aOcc0;
@@ -420,15 +424,18 @@ export function withSelfOcclusion(shader: THREE.WebGLProgramParametersWithUnifor
   if (v === shader.vertexShader) throw new Error('selfOcclusion: three\'s vertex chunk changed');
   shader.vertexShader = `${VERTEX_PARS}${v}`;
   let f = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin);
-  if (!f.includes(POINT_INFO)) throw new Error('selfOcclusion: three\'s light code changed');
-  f = f.replace(POINT_INFO, `${POINT_INFO}\n\t\tdirectLight.color *= selfOccOpen( inverseTransformDirection( directLight.direction, viewMatrix ) );`);
+  if (!f.includes(POINT_INFO) || !f.includes(SPOT_INFO)) throw new Error('selfOcclusion: three\'s light code changed');
+  const dim = 'directLight.color *= selfOccOpen( inverseTransformDirection( directLight.direction, viewMatrix ) );';
+  f = f.replace(POINT_INFO, `${POINT_INFO}\n\t\t${dim}`);
+  f = f.replace(SPOT_INFO, `${SPOT_INFO}\n\t\tif ( spotLight.decay < ${CAR_LAMP_DECAY.toFixed(3)} ) ${dim}`);
   shader.fragmentShader = `${DEFINE}${FRAGMENT_PARS}${f}`;
 }
 
 /**
- * A marked material's own shader given its view of the sphere: a point light (a police car's beacon, low and near)
- * not lighting it through its own body. Not the spot lights: the view's 9 numbers too blurred for the street lamps
- * high over it (the body ahead of a part blurs over them). Again after anything that sets its shader anew.
+ * A marked material's own shader given its view of the sphere: the lights low and near - a point light (a police
+ * car's beacon), a car's lamps (the rivals', the player's) - not lighting it through its own body. Not the other spot
+ * lights: the view's 9 numbers too blurred for the street lamps high over it (the body ahead of a part blurs over
+ * them). Again after anything that sets its shader anew.
  */
 export function selfOccludeLights(m: THREE.Material): void {
   if (!selfOccluded(m) || hooked.has(m)) return;
