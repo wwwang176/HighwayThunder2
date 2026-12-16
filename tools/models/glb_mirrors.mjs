@@ -19,9 +19,9 @@ const BLACK_UV = [76.5 / 1024, 224.5 / 1024];
  * `upward` of what it loses (the inner side and the bottom fall away first). A rim `rim` m wide round the mirror's
  * face, `recess` m in. `around` points round, `along` rings long.
  */
-const HOUSING = { centre: [0.885, 0.38, -0.42], w: 0.14, bottom: 0.8, h: 0.08, round: 3.2, deep: 0.1, outward: 0.45, upward: 0.35, rim: 0.008, recess: 0.006, around: 32, along: 10 };
+const HOUSING = { centre: [0.905, 0.39, -0.41], w: 0.18, bottom: 0.8, h: 0.105, round: 3.2, deep: 0.13, outward: 0.45, upward: 0.35, rim: 0.008, recess: 0.006, around: 32, along: 10 };
 /** The stalk: from the door's shoulder (`foot`, x y z) up and out into the housing's inner lower part, `thick` m round, `sides` faces. */
-const STALK = { foot: [0.79, 0.305, -0.47], thick: 0.024, sides: 6 };
+const STALK = { foot: [0.79, 0.305, -0.47], thick: 0.028, sides: 6 };
 
 const args = process.argv.slice(2);
 const src = args[0];
