@@ -1,6 +1,6 @@
 // Door mirrors added into a car model's body, in its GLB as it is (no Blender rebuild, which can move the rest of the
 // body): one each side ahead of the side window - a housing (a bullet, flat at the rear, its nose rounded and drawn
-// toward the outer side, its top flat and its bottom tucked in) on a stalk from the door's shoulder. Housing and stalk
+// toward the car, its top flat and its bottom tucked in) on a stalk from the door's shoulder. Housing and stalk
 // in the `body` mesh's paint primitive (one draw with the body), every vertex reading BLACK_UV: black in every livery;
 // the mirror's face in the glass primitive, set into the housing's rear.
 //
@@ -15,11 +15,11 @@ const BLACK_UV = [76.5 / 1024, 224.5 / 1024];
 /**
  * The housing: its rear face (x out, y up) a rounded trapezoid `w` wide at the top, `bottom` of that at the foot,
  * `h` high, its corners as round as `round` (a superellipse's power); its middle at `centre` (z: the rear face), `deep`
- * m long toward the nose. Toward the nose it narrows as a bullet, its middle moving out by `outward` and up by
- * `upward` of what it loses (the inner side and the bottom fall away first). A rim `rim` m wide round the mirror's
+ * m long toward the nose. Toward the nose it narrows as a bullet, its middle moving in by `inward` and up by
+ * `upward` of what it loses (the outer side and the bottom fall away first). A rim `rim` m wide round the mirror's
  * face, `recess` m in. `around` points round, `along` rings long.
  */
-const HOUSING = { centre: [0.905, 0.39, -0.41], w: 0.18, bottom: 0.8, h: 0.105, round: 3.2, deep: 0.13, outward: 0.45, upward: 0.35, rim: 0.008, recess: 0.006, around: 16, along: 6 };
+const HOUSING = { centre: [0.905, 0.39, -0.41], w: 0.18, bottom: 0.8, h: 0.105, round: 3.2, deep: 0.13, inward: 0.45, upward: 0.35, rim: 0.008, recess: 0.006, around: 16, along: 6 };
 /** The stalk: from the door's shoulder (`foot`, x y z) up and out into the housing's inner lower part, `thick` m round, `sides` faces. */
 const STALK = { foot: [0.79, 0.305, -0.47], thick: 0.028, sides: 6 };
 
@@ -117,12 +117,12 @@ for (const side of [1, -1]) {
   const n = HOUSING.around;
   const P = (x, y, z) => [x * side, y, z];
 
-  // The shell: rings from the rear face toward the nose, each smaller (a bullet's profile), its middle moved out and up.
+  // The shell: rings from the rear face toward the nose, each smaller (a bullet's profile), its middle moved in and up.
   const rings = [];
   for (let r = 0; r <= HOUSING.along; r++) {
     const f = r / HOUSING.along;
     const k = Math.sqrt(Math.max(0, 1 - f ** 2.4));
-    const ox = (1 - k) * (HOUSING.w / 2) * HOUSING.outward, oy = (1 - k) * (HOUSING.h / 2) * HOUSING.upward;
+    const ox = -(1 - k) * (HOUSING.w / 2) * HOUSING.inward, oy = (1 - k) * (HOUSING.h / 2) * HOUSING.upward;
     rings.push(outline(k).map(([x, y]) => P(cx + ox + x, cy + oy + y, cz - f * HOUSING.deep)));
   }
   const shell = [...rings.slice(0, -1).flat(), rings[rings.length - 1][0]];
