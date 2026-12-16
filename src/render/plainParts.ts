@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GlowKind } from './heatGlow';
 import type { VehicleModel } from '../vehicles/models';
-import { copySelfOcclusion, markSelfOccluded, turnSelfOcclusion } from './selfOcclusion';
+import { copySelfOcclusion, markSelfOccluded, ownCompile, turnSelfOcclusion } from './selfOcclusion';
 
 /**
  * A vehicle's parts drawn as few as they can be, the picture the same: its plain parts (a colour, a roughness, a
@@ -43,7 +43,6 @@ export function plainMaterial(side: THREE.Side): THREE.MeshStandardMaterial {
   let m = plainMaterials.get(side);
   if (m) return m;
   m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side });
-  markSelfOccluded(m); // (plainGeometry gives every part its view of the sphere)
   m.customProgramCacheKey = () => 'plainParts';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -57,6 +56,7 @@ export function plainMaterial(side: THREE.Side): THREE.MeshStandardMaterial {
       // (after the map's lookup - carReflections may swap that chunk for its own: this line stays after it)
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= vPlainRM.z;');
   };
+  markSelfOccluded(m); // (plainGeometry gives every part its view of the sphere)
   plainMaterials.set(side, m);
   return m;
 }
@@ -67,7 +67,7 @@ export function isPlain(m: THREE.Material, glow: GlowKind | undefined): m is THR
   return (
     s.type === 'MeshStandardMaterial' &&
     !glow &&
-    m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile &&
+    ownCompile(m) === THREE.Material.prototype.onBeforeCompile && // (its view of the sphere: plainMaterial's too)
     !s.map && !s.emissiveMap && !s.normalMap && !s.roughnessMap && !s.metalnessMap && !s.aoMap && !s.lightMap &&
     !s.alphaMap && !s.bumpMap && !s.displacementMap && !s.envMap &&
     s.emissive.getHex() === 0 && s.envMapIntensity === 1 && !s.vertexColors && !s.flatShading && !s.transparent &&

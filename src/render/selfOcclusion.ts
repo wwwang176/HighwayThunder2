@@ -353,9 +353,13 @@ export function copySelfOcclusion(from: THREE.BufferGeometry, to: THREE.BufferGe
   for (const name of OCC_NAMES) to.setAttribute(name, (from.getAttribute(name) as THREE.BufferAttribute).clone());
 }
 
-/** A material whose parts all carry their view of the sphere (or are given an open one): its reflection's copy reads it. */
+/**
+ * A material whose parts all carry their view of the sphere (or are given an open one): its lights read it
+ * (selfOccludeLights), its reflection's copy too. Once its shader changes are set.
+ */
 export function markSelfOccluded(m: THREE.Material): void {
   m.userData.selfOcclusion = true;
+  selfOccludeLights(m);
 }
 
 /** Whether a material's parts carry their view of the sphere (applySelfOcclusion): its reflection's copy reads it. */
@@ -363,7 +367,10 @@ export function selfOccluded(m: THREE.Material): boolean {
   return !!m.userData.selfOcclusion;
 }
 
-// ---- The shader: the reflection's copies (carReflections) of a marked material. ----
+// ---- The shader: a marked material's own (its lights), its reflection's copies (carReflections: the map). ----
+
+const DEFINE = '#define SELF_OCCLUSION\n';
+const POINT_INFO = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
 
 const VERTEX_PARS = `
 attribute vec3 aOcc0;
@@ -407,9 +414,39 @@ export function selfOcclusionDim(color: string, dir: string): string {
 
 /** A marked material's reflection copy's shader given its view of the sphere (its fragment reads selfOccOpen where its map is read). */
 export function withSelfOcclusion(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  if (shader.fragmentShader.startsWith(DEFINE)) return; // (given it already: its material's own, under a copy's)
   shader.uniforms.selfOccEdges = EDGES;
   const v = shader.vertexShader.replace(VERTEX_AT, VERTEX);
   if (v === shader.vertexShader) throw new Error('selfOcclusion: three\'s vertex chunk changed');
   shader.vertexShader = `${VERTEX_PARS}${v}`;
-  shader.fragmentShader = `#define SELF_OCCLUSION\n${FRAGMENT_PARS}${shader.fragmentShader}`;
+  let f = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin);
+  if (!f.includes(POINT_INFO)) throw new Error('selfOcclusion: three\'s light code changed');
+  f = f.replace(POINT_INFO, `${POINT_INFO}\n\t\tdirectLight.color *= selfOccOpen( inverseTransformDirection( directLight.direction, viewMatrix ) );`);
+  shader.fragmentShader = `${DEFINE}${FRAGMENT_PARS}${f}`;
+}
+
+/**
+ * A marked material's own shader given its view of the sphere: a point light (a police car's beacon, low and near)
+ * not lighting it through its own body. Not the spot lights: the view's 9 numbers too blurred for the street lamps
+ * high over it (the body ahead of a part blurs over them). Again after anything that sets its shader anew.
+ */
+export function selfOccludeLights(m: THREE.Material): void {
+  if (!selfOccluded(m) || hooked.has(m)) return;
+  const own = m.onBeforeCompile;
+  const ownKey = m.customProgramCacheKey;
+  // (three's own key is the shader change's text: its own, not this one's - the same for every material)
+  const key = ownKey === THREE.Material.prototype.customProgramCacheKey ? () => own.toString() : ownKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    own.call(m, shader, renderer);
+    withSelfOcclusion(shader);
+  };
+  m.customProgramCacheKey = () => `${key()}|selfOcclusion`;
+  hooked.set(m, own);
+}
+/** The marked materials given it (selfOccludeLights), each by its shader changes before. */
+const hooked = new WeakMap<THREE.Material, THREE.Material['onBeforeCompile']>();
+
+/** A material's shader changes but its view of the sphere's (selfOccludeLights): three's own, for one that has none else. */
+export function ownCompile(m: THREE.Material): THREE.Material['onBeforeCompile'] {
+  return hooked.get(m) ?? m.onBeforeCompile;
 }
