@@ -8,6 +8,7 @@ import {
   loadSelection,
   MAX_RIVALS,
   PICKABLE,
+  pickPaint,
   raceRivals,
   removeRival,
   sanitize,
@@ -116,6 +117,32 @@ describe('carSelection', () => {
     const r = allRandom(s, () => (k++ % 10) / 10);
     expect(r.rivals).toHaveLength(3);
     for (const id of r.rivals) expect(PICKABLE).toContain(id);
+  });
+
+  it('random rivals spread over the cars: one drawn n times weighs 1/(n+1)^2', () => {
+    const s = { ...defaultSelection(), rivals: Array(5).fill('jdm') };
+    const counts = new Map<string, number>();
+    let seed = 1;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    let spread = 0;
+    const races = 2000;
+    for (let k = 0; k < races; k++) {
+      const r = allRandom(s, rng).rivals;
+      for (const id of r) counts.set(id, (counts.get(id) ?? 0) + 1);
+      if (new Set(r.slice(0, 3)).size === 3) spread++;
+    }
+    for (const id of PICKABLE) expect(counts.get(id)! / (races * 5)).toBeCloseTo(1 / 3, 1);
+    // (the first three all different: 2/9 at even odds; here 1 x 8/9 x 2/3 = 0.59)
+    expect(spread / races).toBeGreaterThan(0.5);
+  });
+
+  it('a rival\'s paint: never the player\'s while another is left, the least worn first', () => {
+    const names = ['red', 'black', 'white'];
+    expect(pickPaint(names, 'red', [], () => 0)).toBe('black');
+    expect(pickPaint(names, 'red', ['black'], () => 0)).toBe('white');
+    expect(pickPaint(names, 'red', ['black', 'white'], () => 0.99)).toBe('white');
+    expect(pickPaint(['red'], 'red', [], () => 0)).toBe('red');
+    expect(pickPaint([], undefined, [], () => 0)).toBeUndefined();
   });
 
   it('three cards, the pickable cars, each with acceleration, top speed and cornering', () => {
