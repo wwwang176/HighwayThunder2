@@ -165,9 +165,35 @@ export function raceRivals(s: CarSelection, rng: () => number): string[] {
   return [...s.rivals];
 }
 
-/** Every rival on a car drawn at random from the pickable ones (as many rivals as before). */
+/**
+ * Every rival on a car drawn at random from the pickable ones (as many rivals as before), one at a time: a car already
+ * drawn `n` times as likely as one not yet drawn over (n + 1)^2 - the field spread over the cars.
+ */
 export function allRandom(s: CarSelection, rng: () => number): CarSelection {
-  return { ...s, rivals: s.rivals.map(() => PICKABLE[Math.floor(rng() * PICKABLE.length) % PICKABLE.length]) };
+  const drawn = new Map<string, number>();
+  const rivals = s.rivals.map(() => {
+    const weights = PICKABLE.map((id) => 1 / ((drawn.get(id) ?? 0) + 1) ** 2);
+    let r = rng() * weights.reduce((a, b) => a + b, 0);
+    let k = 0;
+    while (k < PICKABLE.length - 1 && r >= weights[k]) r -= weights[k++];
+    drawn.set(PICKABLE[k], (drawn.get(PICKABLE[k]) ?? 0) + 1);
+    return PICKABLE[k];
+  });
+  return { ...s, rivals };
+}
+
+/**
+ * A rival's paint job from `names` (its car's): never `avoid` (the player's, on the same car) while another is left,
+ * the least worn of them by the rivals before it (`worn`), at random among those.
+ */
+export function pickPaint(names: readonly string[], avoid: string | undefined, worn: readonly string[], rng: () => number): string | undefined {
+  const free = names.filter((n) => n !== avoid);
+  const from = free.length ? free : [...names];
+  if (!from.length) return undefined;
+  const count = (n: string) => worn.filter((w) => w === n).length;
+  const least = Math.min(...from.map(count));
+  const pick = from.filter((n) => count(n) === least);
+  return pick[Math.floor(rng() * pick.length) % pick.length];
 }
 
 /** Every rival on the player's car (as many rivals as before). */

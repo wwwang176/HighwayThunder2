@@ -44,6 +44,7 @@ import { FpsMeter } from '../ui/fpsMeter';
 import { DriveInput, HEEL_TOE, replaceParams } from '../vehicles/handling';
 import { allTrafficModels, NpcVehicle } from '../vehicles/npcVehicle';
 import { BRAKE_DIM, BRAKE_ON, type VehicleLights } from '../vehicles/models';
+import { wornLivery } from '../vehicles/carModels';
 import { NitroAi } from '../vehicles/nitro';
 import { PLAYER_H, PlayerCar } from '../vehicles/playerCar';
 import { CARS, CarSpec, STREET_RACER } from '../vehicles/cars';
@@ -1011,7 +1012,8 @@ export class Game {
    * then tunes the new player car).
    */
   applyCars(cars: CarSelection): void {
-    if (cars.player !== this.cars.player || cars.paint[cars.player] !== this.cars.paint[this.cars.player]) {
+    const newPlayer = cars.player !== this.cars.player || cars.paint[cars.player] !== this.cars.paint[this.cars.player];
+    if (newPlayer) {
       this.aiActive = false; // the new car starts with its own limiter (the AI's hand-back would restore the old car's)
       this.player.dispose(this.physics);
       this.player = new PlayerCar(this.physics, this.scene, { spec: specOf(cars.player), livery: cars.paint[cars.player] });
@@ -1032,9 +1034,10 @@ export class Game {
     }
     const drawn = raceRivals(cars, Math.random); // (at random: drawn afresh each race, the same race again too)
     const rivals = this.mountain ? drawn.slice(0, this.skidpad ? 0 : MOUNTAIN_RIVALS) : drawn;
-    if (rivals.length !== this.rivalCars.length || rivals.some((id, i) => id !== this.rivalCars[i])) {
+    // (the player's car or paint new: theirs drawn again too - none in the player's paint on the player's car)
+    if (newPlayer || rivals.length !== this.rivalCars.length || rivals.some((id, i) => id !== this.rivalCars[i])) {
       this.rivals.dispose();
-      this.rivals = this.makeRivals(rivals.map(specOf));
+      this.rivals = this.makeRivals(rivals.map(specOf), cars);
     }
     this.rivalCars = rivals;
     this.cars = { ...cars, rivals: [...cars.rivals], paint: { ...cars.paint } };
@@ -1355,10 +1358,14 @@ export class Game {
   /**
    * The rivals on these cars, their perf knobs at random each race: the highway's (the planner AI, plans in a worker),
    * or the mountain road's (its racing-line drivers, its two lanes, no grip push, its grid behind and beside the player).
+   * None in the player's paint on the player's car (`cars`'s).
    */
-  private makeRivals(specs: CarSpec[]): Rivals<RivalDriver> {
+  private makeRivals(specs: CarSpec[], cars: CarSelection = this.cars): Rivals<RivalDriver> {
+    const style = specOf(cars.player).style;
+    const player = { style, livery: wornLivery(style, cars.paint[cars.player]) };
     const rivals = this.mountain
       ? new Rivals<RivalDriver>(this.physics, this.scene, () => null, specs, {
+          player,
           makeDriver: () => new MountainPlannerDriver(),
           grid: MOUNTAIN_GRID,
           gripBoost: 0,
@@ -1366,7 +1373,7 @@ export class Game {
           lanes: [MOUNTAIN_LANE, -MOUNTAIN_LANE],
           setup: { params: (p, spec) => mountainSetup(p, mountainSetupOf(spec.id)), ai: (ai, spec, tuning) => tunedMountainAi(mountainAi(ai, mountainSetupOf(spec.id)), spec.id, tuning) },
         })
-      : new Rivals<RivalDriver>(this.physics, this.scene, () => new WorkerPlanSource(), specs);
+      : new Rivals<RivalDriver>(this.physics, this.scene, () => new WorkerPlanSource(), specs, { player });
     rivals.tuneAtRandom = true;
     if (this.mountain) rivals.budget = (spec) => mountainBudget(this.rivalLevel, spec.id);
     rivals.length = this.courseLength;

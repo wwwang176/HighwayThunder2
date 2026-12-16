@@ -12,7 +12,9 @@ import type { Centerline } from '../road/centerline';
 import type { Occupant } from '../traffic/spawner';
 import type { Obstacle } from '../traffic/trafficAI';
 import { CarSpec, STREET_RACER } from '../vehicles/cars';
-import { randomLivery } from '../vehicles/carModels';
+import { liveryNames } from '../vehicles/carModels';
+import type { CarStyle } from '../vehicles/cars/types';
+import { pickPaint } from './carSelection';
 import { NitroAi } from '../vehicles/nitro';
 import { PlayerCar } from '../vehicles/playerCar';
 import { crossFraction } from '../vehicles/outline';
@@ -334,7 +336,8 @@ export class Rivals<D extends RivalDriver = PlannerDriver> {
   /**
    * `specs`: each rival's car type, one rival each (up to the start grid's size). `opts`: another road's - each
    * rival's driver (`makeDriver`; none: the planner, plans from `makeSource`), its grid (d, s), its grip push
-   * (RIVAL_TUNING.gripBoost's), its road's edge and its lanes (d) to be put back in.
+   * (RIVAL_TUNING.gripBoost's), its road's edge and its lanes (d) to be put back in. `player`: the player's car and the
+   * paint job it wears - no rival on that car in it (pickPaint).
    */
   constructor(
     private readonly physics: PhysicsWorld,
@@ -348,6 +351,7 @@ export class Rivals<D extends RivalDriver = PlannerDriver> {
       edge?: RoadEdge;
       lanes?: number[];
       setup?: RoadSetup;
+      player?: { style: CarStyle; livery: string | undefined };
     } = {},
   ) {
     this.setup = opts.setup ?? null;
@@ -355,13 +359,17 @@ export class Rivals<D extends RivalDriver = PlannerDriver> {
     this.edge = opts.edge ?? RAIL_D;
     this.ownLanes = opts.lanes ?? null;
     const gripBoost = opts.gripBoost ?? RIVAL_TUNING.gripBoost;
+    const worn: string[] = [];
     for (let i = 0; i < Math.min(specs.length, this.grid.length); i++) {
       const spec = specs[i];
+      const avoid = opts.player?.style === spec.style ? opts.player.livery : undefined;
+      const livery = pickPaint(liveryNames(spec.style), avoid, worn, Math.random);
+      if (livery !== undefined) worn.push(livery);
       const car = new PlayerCar(physics, scene, {
         spec,
         entity: { type: 'rival', id: i },
         color: RIVAL_COLORS[i % RIVAL_COLORS.length],
-        livery: randomLivery(spec.style), // a car with paint jobs wears one at random (its colour is for the HUD)
+        livery, // (a car with paint jobs wears one of them; its colour is for the HUD)
         realLights: false, // (their real lamps are a pool shared by them all: game/rivalLights)
       });
       let driver: D;

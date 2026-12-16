@@ -126,10 +126,15 @@ export function paintJobs(style: CarStyle): PaintJob[] {
   return templates.get(style)?.paints ?? [];
 }
 
-/** One of a style's paint jobs at random (none for a car without them). */
-export function randomLivery(style: CarStyle): string | undefined {
-  const names = [...(templates.get(style)?.liveries.keys() ?? [])];
-  return names.length ? names[Math.floor(Math.random() * names.length)] : undefined;
+/** A style's paint jobs' names (none before its file is loaded, or without one). */
+export function liveryNames(style: CarStyle): string[] {
+  return [...(templates.get(style)?.liveries.keys() ?? [])];
+}
+
+/** The paint job a car of `style` asked for `livery` wears (an unknown one or none: its own, the first). */
+export function wornLivery(style: CarStyle, livery: string | undefined): string | undefined {
+  const names = liveryNames(style);
+  return livery !== undefined && names.includes(livery) ? livery : names[0];
 }
 
 /**
