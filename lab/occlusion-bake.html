@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <title>車身自我遮擋：計算</title>
+    <style>
+      body { margin: 0; padding: 24px; background: #0b0d12; color: #dde3ee; font: 15px/1.6 sans-serif; }
+      button { font: inherit; padding: 6px 18px; }
+      pre { color: #9fb0c8; }
+    </style>
+  </head>
+  <body>
+    <h2>車身自我遮擋：計算</h2>
+    <p>每個車款的車身，每個頂點朝四面八方打射線，記下哪些方向被自己的車身擋住，寫成 public/models/&lt;車款&gt;.occ.bin（只在 npm run dev 下能寫檔）。模型改過之後重跑。</p>
+    <button id="go">開始計算全部車款</button>
+    <pre id="log"></pre>
+    <script type="module" src="/src/tools/occlusionBake.ts"></script>
+  </body>
+</html>

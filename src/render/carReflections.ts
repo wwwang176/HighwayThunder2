@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reflectShare } from './plainParts';
+import { selfOccluded, selfOcclusionDim, withSelfOcclusion } from './selfOcclusion';
 
 /**
  * The cars' reflections of what is round them: a cube camera by a car (the player's) draws the scene all round into a
@@ -211,11 +212,14 @@ vec4 probeLookup( const in vec3 dw, const in float mip ) {
 	return mix( a, b, probeMix );
 }
 `;
-/** The map looked up stretched, and off on a course from the road's probes (PROBE_PARS). */
+/**
+ * The map looked up stretched, and off on a course from the road's probes (PROBE_PARS); what is read dimmed where the
+ * part's own body blocks that direction (selfOcclusion: the parts that carry it).
+ */
 const PROBE_AT = 'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );';
 const PROBED = STRETCHED.replace(
   PROBE_AT,
-  `#ifdef ROAD_PROBES\n\t\t\tvec4 envMapColor = probeLookup( reflectVec, roughnessToMip( roughness ) );\n\t\t\t#else\n\t\t\t${PROBE_AT}\n\t\t\t#endif`,
+  `#ifdef ROAD_PROBES\n\t\t\tvec4 envMapColor = probeLookup( reflectVec, roughnessToMip( roughness ) );\n\t\t\t#else\n\t\t\t${PROBE_AT}\n\t\t\t#endif\n\t\t\t${selfOcclusionDim('envMapColor', 'reflectVec')}`,
 ).replace('#ifdef USE_ENVMAP', `#ifdef USE_ENVMAP\n#ifdef ROAD_PROBES\n${PROBE_PARS}\n#endif`);
 if (PROBED === STRETCHED || !PROBED.includes('probeLookup( reflectVec')) throw new Error('carReflections: three\'s envmap chunk changed');
 /** The fragment's world position, for the probes' lookup. */
@@ -472,8 +476,10 @@ export class CarReflections {
     const own = m.onBeforeCompile;
     const key = m.customProgramCacheKey();
     const glass = m.name === 'glass';
+    const occluded = selfOccluded(m);
     c.onBeforeCompile = (shader, renderer) => {
       own.call(c, shader, renderer);
+      if (occluded) withSelfOcclusion(shader);
       if (!this.params.lightFromMap) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', SPECULAR_ONLY);
       shader.uniforms.reflectStretch = this.stretchK;
       Object.assign(shader.uniforms, this.probeUniforms);
@@ -490,7 +496,8 @@ export class CarReflections {
           'varying vec3 vProbeWorld;\n' +
           shader.vertexShader.replace(WORLD_AT, `${WORLD_AT}\n\tvProbeWorld = worldPosition.xyz;`);
     };
-    c.customProgramCacheKey = () => `${key}|${this.params.lightFromMap ? 'lit' : 'reflectOnly'}|stretch|${glass ? 'glassMapOnly' : 'coatMapOnly'}${this.probed ? '|probes' : ''}`;
+    c.customProgramCacheKey = () =>
+      `${key}|${this.params.lightFromMap ? 'lit' : 'reflectOnly'}|stretch|${glass ? 'glassMapOnly' : 'coatMapOnly'}${this.probed ? '|probes' : ''}${occluded ? '|selfOcclusion' : ''}`;
     c.envMap = this.round.target.texture;
     copies.set(m, c);
     anyCopy.add(c);

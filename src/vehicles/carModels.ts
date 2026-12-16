@@ -5,6 +5,7 @@ import { addDiscSlots } from './brakeDisc';
 import { addTread } from './tyreTread';
 import { FILE_GROUND, modelScale } from './modelScale';
 import { bulgeNormals, smoothNormals } from './smoothNormals';
+import { applySelfOcclusion, bakedMeshes, openSelfOcclusion, selfOccluded } from '../render/selfOcclusion';
 
 /**
  * Car bodies made in Blender (tools/models/*.py → public/models/*.glb, see
@@ -181,7 +182,11 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
   await Promise.all(
     Object.entries(FILES).map(async ([style, file]) => {
       try {
-        const [gltf, liveries] = await Promise.all([loader.loadAsync(base + file), loadLiveries(base + file.replace(/\.glb$/, '/'))]);
+        const [gltf, liveries, occlusion] = await Promise.all([
+          loader.loadAsync(base + file),
+          loadLiveries(base + file.replace(/\.glb$/, '/')),
+          fetch(base + occlusionFile(file)).then((r) => (r.ok ? r.arrayBuffer() : null), () => null),
+        ]);
         // Double-sided parts cast shadows from their back faces only, as single-sided ones do: three picks a
         // shadow shader per side by the order things are drawn in, and the double-sided one came along
         // mid-race, compiled there (~60 ms) whatever was drawn ahead of the race (Game.prewarm).
@@ -211,6 +216,7 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
         const glow = HEAD_GLOW[style as ModelName];
         // (in the file's space, as listed: it's put through the lamp's own matrix, which carries the growth)
         const headGlow = glow ? new THREE.Vector3(...glow) : null;
+        selfOcclusionOf(file, occlusion, gltf.scene, cabin, [wheel, caliper]);
         templates.set(style as ModelName, { body: gltf.scene, cabin, cabinPivot, wheel, caliper, spots, wheelR: fileSpots?.r ?? null, headGlow, ...liveries });
       } catch (e) {
         console.warn(`car model ${file} not loaded, using the built-in shape`, e);
@@ -219,6 +225,32 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
     }),
   );
   await plate;
+}
+
+/** Every model file (by style), for the tools that work them over (lab/occlusion-bake.html). */
+export function modelFiles(): [ModelName, string][] {
+  return Object.entries(FILES) as [ModelName, string][];
+}
+
+/** A model file's body's view of the sphere (render/selfOcclusion), beside it. */
+export function occlusionFile(file: string): string {
+  return file.replace(/\.glb$/, '.occ.bin');
+}
+
+/**
+ * A model's body (`body`, `cabin`: as loaded, cut, grown) given its view of the sphere from its file (none: as
+ * without, and a warning) - and any part elsewhere (`others`: the wheel, the caliper) in one of its materials an
+ * open one.
+ */
+function selfOcclusionOf(file: string, data: ArrayBuffer | null, body: THREE.Object3D, cabin: THREE.Object3D | null, others: (THREE.Object3D | null)[]): void {
+  if (!data) return console.warn(`${occlusionFile(file)} missing: run lab/occlusion-bake.html`);
+  if (!applySelfOcclusion(data, bakedMeshes([body, cabin]))) return console.warn(`${occlusionFile(file)} is not this model's (remade since?): run lab/occlusion-bake.html`);
+  for (const o of others) {
+    o?.traverse((m) => {
+      const mesh = m as THREE.Mesh;
+      if (mesh.isMesh && !mesh.geometry.getAttribute('aOcc0') && ([] as THREE.Material[]).concat(mesh.material).some(selfOccluded)) openSelfOcclusion(mesh.geometry);
+    });
+  }
 }
 
 /**

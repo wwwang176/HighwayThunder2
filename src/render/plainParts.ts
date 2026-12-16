@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GlowKind } from './heatGlow';
 import type { VehicleModel } from '../vehicles/models';
+import { copySelfOcclusion, markSelfOccluded, turnSelfOcclusion } from './selfOcclusion';
 
 /**
  * A vehicle's parts drawn as few as they can be, the picture the same: its plain parts (a colour, a roughness, a
@@ -42,6 +43,7 @@ export function plainMaterial(side: THREE.Side): THREE.MeshStandardMaterial {
   let m = plainMaterials.get(side);
   if (m) return m;
   m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side });
+  markSelfOccluded(m); // (plainGeometry gives every part its view of the sphere)
   m.customProgramCacheKey = () => 'plainParts';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -124,6 +126,9 @@ function placed(geometry: THREE.BufferGeometry, local: THREE.Matrix4, withNormal
     const n = geometry.getAttribute('normal');
     if (n) g.setAttribute('normal', floats(n));
     else g.computeVertexNormals();
+    // (its view of the sphere too, in the vehicle's space - or all open: every part in plainMaterial has one)
+    copySelfOcclusion(geometry, g);
+    turnSelfOcclusion(g, local);
   }
   return g.applyMatrix4(local);
 }
