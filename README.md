@@ -33,7 +33,7 @@ https://highwaythunder2.wwwang.tw/
     <td width="50%"><img src="docs/screenshots/garage.jpg" alt="車庫：挑車與烤漆"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/smoke-trail.jpg" alt="對手煞車拖出的輪胎煙霧"></td>
+    <td><img src="docs/screenshots/police-chase.jpg" alt="警車設路障、直升機探照燈緊盯著你"></td>
     <td><img src="docs/screenshots/nitro-traffic.jpg" alt="噴氮氣衝進車流"></td>
   </tr>
   <tr>
