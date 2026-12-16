@@ -33,7 +33,7 @@ https://highwaythunder2.wwwang.tw/
     <td width="50%"><img src="docs/screenshots/garage.jpg" alt="The garage: pick a car and its paint"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/smoke-trail.jpg" alt="A rival's tyre smoke trailing past"></td>
+    <td><img src="docs/screenshots/police-chase.jpg" alt="Police cars blocking the road, a helicopter's searchlight on you"></td>
     <td><img src="docs/screenshots/nitro-traffic.jpg" alt="Into the traffic on nitro"></td>
   </tr>
   <tr>
