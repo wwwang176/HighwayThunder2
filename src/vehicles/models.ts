@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BEAM_LAMP_H } from './headlight';
 import type { BeamSpot } from '../render/npcBeams';
-import { turnSelfOcclusion } from '../render/selfOcclusion';
+import { selfOccludeLights, turnSelfOcclusion } from '../render/selfOcclusion';
 import type { CarStyle } from './cars/types';
 import { carTemplate, withPlate, type CarTemplate, type TrafficModel, type WheelSpots } from './carModels';
 
@@ -280,6 +280,7 @@ function paintFor(base: THREE.Material, t: CarTemplate, color: number, livery: s
       p.color.setHex(0xffffff);
       withPlate(p);
     } else p.color.setHex(color);
+    selfOccludeLights(p); // (a copy: its file's material's shader changes not with it)
     m = p;
     paintCache.set(key, m);
   }
