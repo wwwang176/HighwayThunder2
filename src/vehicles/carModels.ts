@@ -132,9 +132,44 @@ export function randomLivery(style: CarStyle): string | undefined {
   return names.length ? names[Math.floor(Math.random() * names.length)] : undefined;
 }
 
+/**
+ * The number plates' picture, one for every car (tools/models/plate_picture.py). A plate is part of its body's paint
+ * (tools/models/glb_plate.mjs): its UVs the picture's moved PLATE_U along u, past every livery's - there the paint
+ * reads the picture instead of its livery.
+ */
+const PLATE_FILE = 'models/plate.png';
+const PLATE_U = 2;
+const plateMap: THREE.IUniform<THREE.Texture | null> = { value: null };
+
+/** A car's paint `m` showing the plate picture where its body's UVs are the plate's. */
+export function withPlate(m: THREE.Material): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.plateMap = plateMap;
+    shader.fragmentShader =
+      'uniform sampler2D plateMap;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        #ifdef USE_MAP
+          vec3 plateTexel = texture2D(plateMap, vMapUv - vec2(${PLATE_U.toFixed(1)}, 0.0)).rgb;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * plateTexel, step(${(PLATE_U - 0.5).toFixed(1)}, vMapUv.x));
+        #endif`,
+      );
+  };
+  m.customProgramCacheKey = () => 'plate';
+}
+
 /** Load every car file; one that fails to load leaves its car procedural. */
 export async function loadCarModels(onProgress?: (done: number, total: number) => void, base = import.meta.env.BASE_URL): Promise<void> {
   const loader = new GLTFLoader();
+  const plate = new THREE.TextureLoader().loadAsync(base + PLATE_FILE).then(
+    (t) => {
+      t.flipY = false; // glTF's UV convention
+      t.colorSpace = THREE.SRGBColorSpace;
+      plateMap.value = t;
+    },
+    (e) => console.warn(`${PLATE_FILE} not loaded`, e),
+  );
   const total = Object.keys(FILES).length;
   let done = 0;
   onProgress?.(0, total);
@@ -178,6 +213,7 @@ export async function loadCarModels(onProgress?: (done: number, total: number) =
       onProgress?.(++done, total); // (the loading screen's bar: a model in, or given up on)
     }),
   );
+  await plate;
 }
 
 /**

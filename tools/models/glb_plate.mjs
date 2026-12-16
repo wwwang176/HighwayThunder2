@@ -1,6 +1,7 @@
 // A rear number plate added into a car model's body, in its GLB as it is (no Blender rebuild, which can move the rest
 // of the body): a plain upright rectangle across the middle of its tail, its country's size - part of the `body` mesh's paint primitive
-// (one draw with the body), its corners reading the corners of the car's PLATES `uv`: the plate's picture in every livery.
+// (one draw with the body). Its UVs are the plate picture's (public/models/plate.png, plate_picture.py) moved PLATE_U
+// along u, past every livery's: there the paint's shader (carModels' withPlate) reads the picture instead of the livery.
 //
 //   node tools/models/glb_plate.mjs public/models/muscle-car.glb [--out OUT.glb]
 //
@@ -13,23 +14,24 @@ import path from 'path';
 const US = [0.305, 0.12], JP = [0.33, 0.125];
 /** How far out past the body behind it a plate stands (m). */
 const OFF = 0.004;
+/** How far along u the plate's UVs are moved (carModels' PLATE_U: the same). */
+const PLATE_U = 2;
 /**
  * Each car's plate (by its file's name): its size in the game (`size`, over `scale`: the file's size times the
  * game's MODEL_SCALE), its top edge at `top` (y), its face at `z` - or, without it, OFF out past the body's rearmost
- * vertex behind it -, its picture's rectangle `uv` in the liveries (left, top, right, bottom: livery_plate.py painted it
- * where no triangle read).
+ * vertex behind it.
  */
 const PLATES = {
   // under the rear bumper, its top edge against the panel there (which slopes away toward the ground)
-  'muscle-car': { size: US, scale: 4.85 / 4.52, top: -0.05, uv: [3 / 1024, 3 / 1024, 163 / 1024, 66 / 1024] },
-  // centred on the dark recess between the diffuser's grilles (y -0.055..0.035, lower than the plate)
-  supercar: { size: US, scale: 4.8 / 4.5, top: 0.047, uv: [24 / 1024, 98 / 1024, 152 / 1024, 148 / 1024] },
+  'muscle-car': { size: US, scale: 4.85 / 4.52, top: -0.05 },
+  // on the dark recess between the diffuser's grilles (y -0.055..0.035, lower than the plate), hanging below it
+  supercar: { size: US, scale: 4.8 / 4.5, top: 0.01 },
   // on the black garnish between the lamps (y 0.0625..0.1875), above the bumper
-  jdm: { size: JP, scale: 4.5 / 4.4, top: 0.186, uv: [517 / 1024, 304 / 1024, 677 / 1024, 365 / 1024] },
+  jdm: { size: JP, scale: 4.5 / 4.4, top: 0.186 },
   // in the middle of the rear bumper's lower band (y -0.18..0.03: under the crease, over where it curves under)
-  'police-suv': { size: US, scale: 1, top: -0.02, uv: [1297 / 2048, 151 / 2048, 1489 / 2048, 227 / 2048] },
+  'police-suv': { size: US, scale: 1, top: -0.02 },
   // on the panel between the lamps
-  sedan: { size: US, scale: 4.4 / 4.11, top: 0.225, uv: [3 / 1024, 3 / 1024, 163 / 1024, 66 / 1024] },
+  sedan: { size: US, scale: 4.4 / 4.11, top: 0.225 },
 };
 
 const args = process.argv.slice(2);
@@ -91,7 +93,7 @@ if (z === undefined) {
 }
 z += OFF;
 // Seen from behind (looking toward -Z) +x is on the right: the picture's left edge at -hw.
-const [ul, ut, ur, ub] = PLATE.uv;
+const [ul, ut, ur, ub] = [PLATE_U, 0, PLATE_U + 1, 1];
 for (const [p, t] of [[[-hw, ty, z], [ul, ut]], [[hw, ty, z], [ur, ut]], [[hw, by, z], [ur, ub]], [[-hw, by, z], [ul, ub]]]) {
   pos.push(...p); nor.push(0, 0, 1); uv.push(...t);
 }
