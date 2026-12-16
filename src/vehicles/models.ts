@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { BEAM_LAMP_H } from './headlight';
 import type { BeamSpot } from '../render/npcBeams';
 import type { CarStyle } from './cars/types';
-import { carTemplate, type CarTemplate, type TrafficModel, type WheelSpots } from './carModels';
+import { carTemplate, withPlate, type CarTemplate, type TrafficModel, type WheelSpots } from './carModels';
 
 /**
  * Procedural low-poly vehicles. Every model's origin is the center of its
@@ -277,6 +277,7 @@ function paintFor(base: THREE.Material, t: CarTemplate, color: number, livery: s
     if (name !== undefined) {
       p.map = t.liveries.get(name)!;
       p.color.setHex(0xffffff);
+      withPlate(p);
     } else p.color.setHex(color);
     m = p;
     paintCache.set(key, m);
