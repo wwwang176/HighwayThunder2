@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BEAM_LAMP_H } from './headlight';
 import type { BeamSpot } from '../render/npcBeams';
+import { turnSelfOcclusion } from '../render/selfOcclusion';
 import type { CarStyle } from './cars/types';
 import { carTemplate, withPlate, type CarTemplate, type TrafficModel, type WheelSpots } from './carModels';
 
@@ -435,7 +436,12 @@ export function mergeStillParts(model: VehicleModel): void {
   });
   for (const set of sets.values()) {
     if (set.length < 2) continue;
-    const geos = set.map((m) => m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(toRoot, m.matrixWorld)));
+    const geos = set.map((m) => {
+      const local = new THREE.Matrix4().multiplyMatrices(toRoot, m.matrixWorld);
+      const g = m.geometry.clone();
+      turnSelfOcclusion(g, local); // (its view of the sphere into the car's space with it)
+      return g.applyMatrix4(local);
+    });
     const merged = mergeGeometries(geos);
     if (!merged) continue; // (parts unlike: left as they are)
     const first = set[0];
