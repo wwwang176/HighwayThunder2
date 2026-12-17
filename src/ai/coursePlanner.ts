@@ -394,30 +394,7 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
       // it is heading (SECTORS): waiting to take a gap on the left and passing on the right both kept, and turning
       // one way round and the other - not only what looks best this early. (By value alone, with 250 kept, nodes
       // speeding off to the right filled it and the way through a gap on the left was lost; with 1000 it was found.)
-      nodes.sort((x, y) => y.val - x.val);
-      // (speedBands: and how fast it goes, in that many bands over this step's speeds)
-      let vLo = Infinity, vHi = -Infinity;
-      for (const n of nodes) {
-        vLo = Math.min(vLo, n.v);
-        vHi = Math.max(vHi, n.v);
-      }
-      const bands = K.speedBands, vSpan = Math.max(1e-6, vHi - vLo);
-      const band = (n: Node) => (bands > 1 ? Math.min(bands - 1, Math.floor(((n.v - vLo) / vSpan) * bands)) : 0);
-      const group = (n: Node) => (Math.round(n.d / (LANE_WIDTH / 2)) * SECTORS + Math.min(SECTORS - 1, Math.floor(((n.psi + Math.PI) / (2 * Math.PI)) * SECTORS))) * 8 + band(n);
-      const gs = nodes.map(group);
-      const groups = new Set(gs).size;
-      const quota = Math.max(2, Math.floor(K.beam / (2 * groups)));
-      const per = new Map<number, number>();
-      const kept: Node[] = [], rest: Node[] = [];
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i], g = gs[i];
-        const k = per.get(g) ?? 0;
-        if (k < quota && kept.length < K.beam) {
-          per.set(g, k + 1);
-          kept.push(n);
-        } else rest.push(n);
-      }
-      nodes = kept.concat(rest.slice(0, Math.max(0, K.beam - kept.length)));
+      nodes = beamOf(nodes, K.beam, K.speedBands);
     }
     layer = nodes;
     deepest = nodes;
@@ -442,6 +419,100 @@ function search(ego: PlanEgo, start: Node, boxes: TrafficBox[], previous: Previo
     if (picked.length === 1 + ALTERNATIVES) break;
   }
   return { points: pointsOf(picked[0]), alts: picked.slice(1).map(pointsOf) };
+}
+
+/**
+ * The `beam` nodes a layer keeps: the most promising, but half the beam shared out over where across the road they are
+ * (half lanes), which way they are heading (SECTORS) and how fast they go (`bands` over the layer's speeds) - each
+ * such group's best `quota` first, best first, then the best of the rest. Ties go by their order in `nodes`. (Only the
+ * groups' best and the rest's best are sorted: sorting all of them was a tenth of the planning time.)
+ */
+function beamOf(nodes: Node[], beam: number, bands: number): Node[] {
+  let vLo = Infinity, vHi = -Infinity;
+  for (const n of nodes) {
+    vLo = Math.min(vLo, n.v);
+    vHi = Math.max(vHi, n.v);
+  }
+  const vSpan = Math.max(1e-6, vHi - vLo);
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const band = bands > 1 ? Math.min(bands - 1, Math.floor(((n.v - vLo) / vSpan) * bands)) : 0;
+    const g = (Math.round(n.d / (LANE_WIDTH / 2)) * SECTORS + Math.min(SECTORS - 1, Math.floor(((n.psi + Math.PI) / (2 * Math.PI)) * SECTORS))) * 8 + band;
+    const list = groups.get(g);
+    if (list) list.push(i);
+    else groups.set(g, [i]);
+  }
+  const quota = Math.max(2, Math.floor(beam / (2 * groups.size)));
+  const better = (i: number, j: number) => nodes[j].val - nodes[i].val || i - j;
+  const chosen: number[] = [];
+  const top: number[] = [];
+  for (const list of groups.values()) {
+    if (list.length <= quota) {
+      for (const i of list) chosen.push(i);
+      continue;
+    }
+    // (a group's best few, kept in order as they come)
+    top.length = 0;
+    for (const i of list) {
+      if (top.length === quota && better(i, top[quota - 1]) >= 0) continue;
+      let k = top.length < quota ? top.length : quota - 1;
+      while (k > 0 && better(i, top[k - 1]) < 0) {
+        top[k] = top[k - 1];
+        k--;
+      }
+      top[k] = i;
+    }
+    for (const i of top) chosen.push(i);
+  }
+  chosen.sort(better);
+  if (chosen.length >= beam) return chosen.slice(0, beam).map((i) => nodes[i]);
+  // The rest's best: those above the value the last one taken has, and of those at it the first.
+  const taken = new Uint8Array(nodes.length);
+  for (const i of chosen) taken[i] = 1;
+  const want = beam - chosen.length;
+  const vals = new Float64Array(nodes.length - chosen.length);
+  for (let i = 0, k = 0; i < nodes.length; i++) if (!taken[i]) vals[k++] = nodes[i].val;
+  const last = nthSmallest(vals, vals.length - want);
+  let above = 0;
+  for (let k = 0; k < vals.length; k++) if (vals[k] > last) above++;
+  let atLast = want - above;
+  const best: number[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (taken[i]) continue;
+    const v = nodes[i].val;
+    if (v > last) best.push(i);
+    else if (v === last && atLast > 0) {
+      best.push(i);
+      atLast--;
+    }
+  }
+  best.sort(better);
+  return chosen.concat(best).map((i) => nodes[i]);
+}
+
+/** The value `k` places up from the least in `a` (0: the least) - `a`'s order changed. */
+function nthSmallest(a: Float64Array, k: number): number {
+  let lo = 0, hi = a.length - 1;
+  while (lo < hi) {
+    const pivot = a[(lo + hi) >> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (a[i] < pivot) i++;
+      while (a[j] > pivot) j--;
+      if (i <= j) {
+        const x = a[i];
+        a[i] = a[j];
+        a[j] = x;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else return a[k];
+  }
+  return a[k];
 }
 
 /**
