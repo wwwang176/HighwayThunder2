@@ -14,17 +14,21 @@ const SPAWN_INTERVAL = 0.25;
 /** Asleep NPCs wake within a racer's reach (rouse); awake ones sleep only this much farther out (no flicking to and fro). */
 const SLEEP_MARGIN = 40;
 
-/** A racer as rouse sees it: where it is along our carriageway (s), and how far round it the traffic is awake (m) - on our carriageway only (`oursOnly`), or both. */
+/** A racer as rouse sees it: where it is along our carriageway (s), and how far round it our carriageway's traffic is awake (m). */
 export interface Rouser {
   s: number;
   reach: number;
-  oursOnly?: boolean;
 }
 /** A car further along than this (m) from a vehicle is not checked for its course to it (closing at 110 m/s for WAKE.ahead s, a truck's length and more). */
 const COURSE_NEAR = 80;
 const ONCOMING_FIRST_ID = 1_000_000;
 /** The game's traffic planned every this many physics steps (60 Hz: its drivers' choices; the bodies driven at 120) - the sims' too. */
 export const TRAFFIC_PLAN_EVERY = 2;
+/**
+ * The game's traffic steered (and its sleepers put where their planners have them) every this many physics steps -
+ * 60 Hz; the sims' every step.
+ */
+export const TRAFFIC_STEER_EVERY = 2;
 
 /** One carriageway: its traffic planner, coordinate frame and direction relative to us. */
 export interface TrafficSide {
@@ -75,6 +79,7 @@ export class TrafficWorld {
   /** The time, and the steps, since the traffic was last planned (stepAI). */
   private sincePlan = 0;
   private stepsSincePlan = 0;
+  private stepsSinceSteer = 0;
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -82,8 +87,11 @@ export class TrafficWorld {
     /**
      * `planEvery`: the traffic planned every this many steps (its lane changes and speeds held between; the bodies
      * driven, and those asleep moved, every step). None: every step.
+     * `steerEvery`: the awake ones' steering, pedals and lamps set every this many steps (held between: their
+     * wheels' springs and the contacts every step); those asleep put where their planners have them as often,
+     * going on as they went between. None: every step.
      */
-    private readonly opts: { oncoming: boolean; bothWays?: boolean; edge?: [number, number]; gone?: number; planEvery?: number },
+    private readonly opts: { oncoming: boolean; bothWays?: boolean; edge?: [number, number]; gone?: number; planEvery?: number; steerEvery?: number },
   ) {}
 
   /** Clear all traffic and wrecks and fill the road ahead of the focus (`fill` false: none, a road without traffic). */
@@ -97,6 +105,7 @@ export class TrafficWorld {
     this.spawnTimer = SPAWN_INTERVAL;
     this.sincePlan = 0;
     this.stepsSincePlan = 0;
+    this.stepsSinceSteer = 0;
     if (fill) this.spawn(focus, occupants, true);
   }
 
@@ -134,11 +143,13 @@ export class TrafficWorld {
       this.sincePlan = 0;
       this.stepsSincePlan = 0;
     }
+    const steer = ++this.stepsSinceSteer >= (this.opts.steerEvery ?? 1);
+    if (steer) this.stepsSinceSteer = 0;
     for (const npc of this.npcs.values()) {
       npc.savePrev();
       if (npc.wrecked) npc.updateWreck(dt, simTime);
-      else if (npc.asleep) npc.follow(this.agentOf(npc.id)!, dt, simTime);
-      else npc.drive(this.agentOf(npc.id)!, dt, simTime);
+      else if (npc.asleep) npc.follow(this.agentOf(npc.id)!, dt, simTime, steer);
+      else npc.drive(this.agentOf(npc.id)!, dt, simTime, steer);
     }
   }
 
@@ -150,34 +161,31 @@ export class TrafficWorld {
   rouse(racers: readonly Rouser[], movers: readonly Mover[], time: number): void {
     for (const npc of this.npcs.values()) {
       if (npc.wrecked) continue;
-      const s = npc.s;
       const side = this.side.get(npc.id);
-      const ours = side?.name !== 'oncoming';
+      const agent = this.agentOf(npc.id);
+      // (the oncoming, beyond the median's rails - nothing of ours reaches it: asleep, put where its planner has it)
+      if (side?.name === 'oncoming') {
+        if (!npc.asleep && agent) npc.sleep(agent);
+        continue;
+      }
+      const s = npc.s;
       // How far inside the nearest reach it is (negative: out of every one).
       let inside = -Infinity;
-      for (const r of racers) if (ours || !r.oursOnly) inside = Math.max(inside, r.reach - Math.abs(r.s - s));
-      const agent = this.agentOf(npc.id);
+      for (const r of racers) inside = Math.max(inside, r.reach - Math.abs(r.s - s));
       // (a car about to touch it: awake for it - wake.ts)
-      const course = !!agent && !!side && this.onAnyCourse(agent, side, s, movers);
+      const course = !!agent && this.onAnyCourse(agent, s, movers);
       if (inside > 0 || course) this.needed.set(npc.id, time);
       if (npc.asleep && (inside > 0 || course)) npc.wake(agent);
       else if (!npc.asleep && agent && inside < -SLEEP_MARGIN && time - (this.needed.get(npc.id) ?? -Infinity) >= WAKE.keep) npc.sleep(agent);
     }
   }
 
-  /** Any of `movers` about to touch the vehicle of `agent` (on `side`; `s` its cab's, along our carriageway). */
-  private onAnyCourse(agent: Agent, side: TrafficSide, s: number, movers: readonly Mover[]): boolean {
+  /** Any of `movers` about to touch the vehicle of `agent` (on our carriageway; `s` its cab's). */
+  private onAnyCourse(agent: Agent, s: number, movers: readonly Mover[]): boolean {
     let b: Wakeable | null = null;
     for (const m of movers) {
       if (Math.abs(m.s - s) > COURSE_NEAR) continue;
-      if (!b) {
-        if (side.name === 'ours') b = { s: agent.s, d: agent.d, vS: agent.v, halfLength: agent.length / 2, halfWidth: agent.width / 2 };
-        else {
-          const w = side.frame.toWorld(agent.s, agent.d);
-          const p = OUR_FRAME.fromWorld(w.x, w.z, s);
-          b = { s: p.s, d: p.d, vS: side.facing * agent.v, halfLength: agent.length / 2, halfWidth: agent.width / 2 };
-        }
-      }
+      b ??= { s: agent.s, d: agent.d, vS: agent.v, halfLength: agent.length / 2, halfWidth: agent.width / 2 };
       if (onCourse(m, b)) return true;
     }
     return false;

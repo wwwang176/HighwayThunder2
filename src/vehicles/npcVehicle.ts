@@ -183,6 +183,11 @@ interface Part {
   currQuat: THREE.Quaternion;
   /** Its wheels' turn as it fell asleep (NpcVehicle.sleep): drawn rolling on from there. */
   sleepSpin: number[];
+  /**
+   * Asleep: where it was last put where its planner has it (x, z) and how far it went a step between that and the put
+   * before (dx, dz) - gone on by between (NpcVehicle.follow).
+   */
+  glide: { x: number; z: number; dx: number; dz: number } | null;
 }
 
 export interface TrafficModelRef {
@@ -372,6 +377,8 @@ export class NpcVehicle {
   private swayWas = 0;
   /** The cab's speed along its nose at the last step (m/s): how hard it slows, the next. */
   private along = 0;
+  /** Its wheels set by `drive` since it last woke (or came): held on a step it doesn't steer. */
+  private steered = false;
 
   constructor(
     private physics: PhysicsWorld,
@@ -503,6 +510,7 @@ export class NpcVehicle {
       prevQuat: new THREE.Quaternion(),
       currQuat: new THREE.Quaternion(),
       sleepSpin: [],
+      glide: null,
     };
   }
 
@@ -550,8 +558,16 @@ export class NpcVehicle {
     agent.span = [lo, hi];
   }
 
-  /** Agent → pedals and steering (call before world.step). */
-  drive(agent: Agent, dt: number, time: number): void {
+  /**
+   * Agent → pedals and steering (call before world.step) - `set` false: as set the step before (its springs and
+   * wheels stepped all the same; just woken, set anyway).
+   */
+  drive(agent: Agent, dt: number, time: number, set = true): void {
+    if (!set && this.steered) {
+      for (const p of this.parts) p.vehicle!.updateVehicle(dt, undefined, WHEEL_RAY_GROUPS);
+      return;
+    }
+    this.steered = true;
     const cab = this.parts[0];
     // The road's bend where the cab is; its turning against the road's (the road turning under it as it goes).
     const curvature = this.frame.curvature(agent.s + agent.length / 2 - cab.spec.l / 2);
@@ -578,42 +594,61 @@ export class NpcVehicle {
   }
 
   /**
-   * Far from every racer (nobody near to touch it, nor to see it closely): its bodies kinematic, moved where its
-   * planner moves it (`follow`, the agent moving itself: Agent.free) - no wheels' rays, no forces, no solving; its
-   * colliders off (nothing there to touch: kept out of the broad phase).
+   * Far from every racer (nobody near to touch it, nor to see it closely): its bodies out of the physics (disabled:
+   * nothing there to touch - not stepped, out of the broad phase), drawn where its planner moves it (`follow`, the
+   * agent moving itself: Agent.free).
    */
   asleep = false;
+  /** Asleep: how fast it goes (world, m/s: its planner's speed along its heading). */
+  private readonly sleepVel = { x: 0, y: 0, z: 0 };
   /** Asleep: how far it has gone since it fell asleep (m) - its wheels drawn rolling on by it, from where they stood. */
   private rolled = 0;
+  /** Asleep: put where its planner has it twice or more since it fell asleep (its parts' glides measured). */
+  private placed = false;
+  /** Asleep: the steps it has gone on by its glides since it was last put where its planner has it. */
+  private coasted = 0;
 
   /** To sleep (see `asleep`): its planner moving it from here. */
   sleep(agent: Agent): void {
     if (this.asleep || this.wrecked) return;
+    // (where its body is after the last step: its agent read off it before that one - moved on from there, the
+    // car stood a step as it fell asleep)
+    this.syncAgent(agent);
     this.asleep = true;
     agent.free = true;
     agent.span = undefined; // (moved straight along its lane now: its plain width)
     this.rolled = 0;
+    this.placed = false;
+    this.coasted = 0;
+    const v = this.parts[0].body.linvel();
+    this.sleepVel.x = v.x;
+    this.sleepVel.z = v.z;
     for (const p of this.parts) {
-      p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-      for (const c of p.colliders) c.setEnabled(false);
+      p.body.setEnabled(false);
+      for (const c of p.colliders) c.setEnabled(false); // (on again waking: its mass then from them at once - wake)
       p.sleepSpin = p.wheels.map((_, i) => p.vehicle?.wheelRotation(i) ?? 0);
+      p.glide = null;
     }
   }
 
-  /** Awake again (a racer near, or it hit): its bodies dynamic, driving on at its planner's speed. */
+  /** Awake again (a racer near, or it hit): its bodies back in the physics where it is drawn, driving on at its planner's speed. */
   wake(agent: Agent | undefined): void {
     if (!this.asleep) return;
     this.asleep = false;
+    this.steered = false;
     if (agent) agent.free = false;
     const v = agent?.v ?? 0;
     this.along = v; // (going on as it was: its cabin not jolted)
-    const at = this.parts[0].body.translation();
+    const at = this.parts[0].currPos;
     const f = this.frame.forwardWorld(agent?.yaw ?? 0, agent?.s ?? this.frame.fromWorld(at.x, at.z).s);
     for (const p of this.parts) {
-      p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      p.body.setTranslation(p.currPos, true);
+      p.body.setRotation(p.currQuat, true);
+      p.body.setEnabled(true);
       for (const c of p.colliders) c.setEnabled(true);
       // (its mass now, not at the next step: driven before it, standing still, its wheels' impulses came out NaN -
-      // through the traffic's planner down its lane, to a rival's emergency brake, and the game stopped)
+      // through the traffic's planner down its lane, to a rival's emergency brake, and the game stopped; the body
+      // enabled alone, its colliders' mass came in only at the step)
       p.body.recomputeMassPropertiesFromColliders();
       p.body.setLinvel({ x: f.x * v, y: 0, z: f.z * v }, true);
       p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
@@ -621,18 +656,32 @@ export class NpcVehicle {
   }
 
   /**
-   * Asleep: its bodies where its planner has it after this step (call before world.step) - on its springs' rest
-   * height, level, along its heading; a trailer straight behind its cab's hitch (as it hangs on waking).
+   * Asleep: drawn where its planner has it after this step (call after savePrev) - on its springs' rest height,
+   * level, along its heading; a trailer straight behind its cab's hitch (as it hangs on waking). `exact` false: each
+   * part on from where it was last put, as fast as it went between its last two puts, turned as it is (put fewer
+   * than twice since it fell asleep: put exactly).
    */
-  follow(agent: Agent, dt: number, time: number): void {
+  follow(agent: Agent, dt: number, time: number, exact = true): void {
     this.rolled += agent.v * dt;
+    if (!exact && this.placed) {
+      this.coasted++;
+      for (const p of this.parts) {
+        const g = p.glide!;
+        p.currPos.set(g.x + g.dx * this.coasted, p.spec.h / 2, g.z + g.dz * this.coasted);
+      }
+      return;
+    }
+    const measured = this.parts.every((p) => p.glide);
     const cab = this.parts[0];
     const cabS = agent.s + agent.length / 2 - cab.spec.l / 2;
     const ry = this.frame.rotationY(agent.yaw, cabS);
-    const q = { x: 0, y: Math.sin(ry / 2), z: 0, w: Math.cos(ry / 2) };
     const c = this.frame.toWorld(cabS, agent.d);
-    cab.body.setNextKinematicTranslation({ x: c.x, y: cab.spec.h / 2, z: c.z });
-    cab.body.setNextKinematicRotation(q);
+    this.putAt(cab, c);
+    cab.currPos.set(c.x, cab.spec.h / 2, c.z);
+    cab.currQuat.set(0, Math.sin(ry / 2), 0, Math.cos(ry / 2));
+    // (its nose -z turned by ry)
+    this.sleepVel.x = -Math.sin(ry) * agent.v;
+    this.sleepVel.z = -Math.cos(ry) * agent.v;
     if (this.parts.length === 2) {
       // Its trailer back along the road from the cab (on a bend, turned with it there).
       const back = HITCH_FROM_CAB_CENTER + KINGPIN_FROM_TRAILER_CENTER;
@@ -640,10 +689,27 @@ export class NpcVehicle {
       const ts = cabS - back * Math.cos(agent.yaw);
       const t = this.frame.toWorld(ts, agent.d - back * Math.sin(agent.yaw));
       const rt = this.frame.rotationY(agent.yaw, ts);
-      trailer.body.setNextKinematicTranslation({ x: t.x, y: trailer.spec.h / 2, z: t.z });
-      trailer.body.setNextKinematicRotation({ x: 0, y: Math.sin(rt / 2), z: 0, w: Math.cos(rt / 2) });
+      this.putAt(trailer, t);
+      trailer.currPos.set(t.x, trailer.spec.h / 2, t.z);
+      trailer.currQuat.set(0, Math.sin(rt / 2), 0, Math.cos(rt / 2));
     }
+    this.placed = measured;
+    this.coasted = 0;
     this.lamps(agent, time);
+  }
+
+  /** Part `p`, asleep, put at `to` (x, z) this step: its glide from where it was put before (`coasted` steps between). */
+  private putAt(p: Part, to: { x: number; z: number }): void {
+    const g = p.glide;
+    if (!g) {
+      p.glide = { x: to.x, z: to.z, dx: 0, dz: 0 };
+      return;
+    }
+    const n = this.coasted + 1;
+    g.dx = (to.x - g.x) / n;
+    g.dz = (to.z - g.z) / n;
+    g.x = to.x;
+    g.z = to.z;
   }
 
   /** Its indicators (changing lanes) and brake lights (braking) from its planner. */
@@ -752,8 +818,9 @@ export class NpcVehicle {
     }
   }
 
+  /** Where its bodies are after the step (asleep: put there by follow, out of the physics). */
   capture(snap = false): void {
-    for (const p of this.parts) {
+    if (!this.asleep) for (const p of this.parts) {
       const t = p.body.translation();
       const q = p.body.rotation();
       p.currPos.set(t.x, t.y, t.z);
@@ -836,21 +903,31 @@ export class NpcVehicle {
    */
   finite(): boolean {
     for (const p of this.parts) {
-      const t = p.body.translation(); // (a NaN velocity is a NaN place the next step)
+      const t = this.at(p); // (a NaN velocity is a NaN place the next step)
       if (!(Number.isFinite(t.x) && Number.isFinite(t.y) && Number.isFinite(t.z))) return false;
     }
     return true;
   }
 
+  /** Where part `p` is (asleep: where it is drawn - its body out of the physics, left where it fell asleep). */
+  private at(p: Part): { x: number; y: number; z: number } {
+    return this.asleep ? p.currPos : p.body.translation();
+  }
+
+  /** Part `i`'s velocity (world, m/s; asleep: its planner's, every part's). */
+  linvel(i = 0): { x: number; y: number; z: number } {
+    return this.asleep ? this.sleepVel : this.parts[i].body.linvel();
+  }
+
   /** Position along OUR road of the first part, for culling. */
   get s(): number {
-    const t = this.parts[0].body.translation();
+    const t = this.at(this.parts[0]);
     return OUR_FRAME.fromWorld(t.x, t.z).s;
   }
 
   /** World x of the first part. */
   get x(): number {
-    return this.parts[0].body.translation().x;
+    return this.at(this.parts[0]).x;
   }
 
   /** Boxes an AI driving in `frame` must avoid (one per part). */
