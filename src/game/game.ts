@@ -176,7 +176,7 @@ import { Helicopter, type HeliTarget } from './helicopter';
 import { type LitCar, RivalLightPool } from './rivalLights';
 import { BeamFlasher, wantsToFlash } from './flashing';
 import { closingSpeed, knocksOut } from './contact';
-import { WorkerPlanSource } from '../ai/workerPlanSource';
+import { PLAN_POOL, WorkerPlanSource } from '../ai/workerPlanSource';
 import { detectNearMiss } from './nearMiss';
 import { DriftTimer } from './driftTimer';
 import { Blocker, computeResetSpot } from './reset';
@@ -1578,6 +1578,7 @@ export class Game {
     const replanAt = (s: number) => (Math.abs(s - this.player.s) > WAKE.seen ? 2 * REPLAN_EVERY : REPLAN_EVERY);
     for (const r of this.rivals.list) if (r.driver instanceof PlannerDriver) r.driver.replanEvery = replanAt(r.car.s);
     for (const p of this.police?.list ?? []) p.driver.replanEvery = replanAt(p.car.s);
+    PLAN_POOL.focus = this.player.s;
     if (racing) this.rivals.drive(dt, view);
     else this.rivals.hold(dt, this.flow.phase === 'countdown', this.flow.countdown, view);
     // The police after them (the racers where they are this step, the player first).
