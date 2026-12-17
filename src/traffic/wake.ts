@@ -59,8 +59,8 @@ export function moverOf(c: MovingCar): Mover {
 }
 
 /** Round the player by reach (`awake` m, our carriageway); the player and `others` (the rivals, the police out) within WAKE.seen m of them by their course. */
-export function wakers(player: MovingCar, others: readonly MovingCar[], awake: number): { rousers: { s: number; reach: number; oursOnly: boolean }[]; movers: Mover[] } {
+export function wakers(player: MovingCar, others: readonly MovingCar[], awake: number): { rousers: { s: number; reach: number }[]; movers: Mover[] } {
   const movers = [moverOf(player)];
   for (const c of others) if (Math.abs(c.s - player.s) <= WAKE.seen) movers.push(moverOf(c));
-  return { rousers: [{ s: player.s, reach: awake, oursOnly: true }], movers };
+  return { rousers: [{ s: player.s, reach: awake }], movers };
 }

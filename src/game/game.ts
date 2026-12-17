@@ -32,7 +32,7 @@ import { EntityRef, PhysicsWorld } from '../physics/physicsWorld';
 import { CameraRig, type Look } from '../render/cameraRig';
 import { TrafficSim } from '../traffic/trafficAI';
 import { DEFAULT_SPACING, Occupant } from '../traffic/spawner';
-import { TRAFFIC_PLAN_EVERY, TrafficFocus, TrafficWorld } from '../sim/trafficWorld';
+import { TRAFFIC_PLAN_EVERY, TRAFFIC_STEER_EVERY, TrafficFocus, TrafficWorld } from '../sim/trafficWorld';
 import { WAKE, wakers } from '../traffic/wake';
 import { pixelRatioFor } from '../render/quality';
 import { applyGraphics, graphicsOf, readGraphics, SHADOW_MAP, type Graphics } from '../render/graphics';
@@ -442,6 +442,8 @@ export class Game {
   private policeBoxes: TrafficBox[] = [];
   /** The cars but the player's that may wake the traffic this step (wakers; reused). */
   private readonly wakeOthers: PlayerCar[] = [];
+  /** The traffic woken and put to sleep this step (every other: WAKE.ahead s looked ahead, a step late is nothing). */
+  private rouseNow = true;
   /** The police cars' velocities going into the physics step (as racerVelBefore). */
   private policeVelBefore: { x: number; z: number }[] = [];
   /** Busted by a police car: its slow motion round the car, then put back on the road (none: not busted). */
@@ -552,7 +554,7 @@ export class Game {
     this.planPath = new PlanPath(this.scene);
     this.rivals = this.makeRivals([]); // (its course's: useCourse)
     this.rivalLights = new RivalLightPool(this.scene);
-    this.trafficWorld = new TrafficWorld(physics, Math.random, { oncoming: true, bothWays: true, edge: TRAFFIC_EDGE, gone: TRAFFIC_GONE, planEvery: TRAFFIC_PLAN_EVERY }); // (any way the player goes)
+    this.trafficWorld = new TrafficWorld(physics, Math.random, { oncoming: true, bothWays: true, edge: TRAFFIC_EDGE, gone: TRAFFIC_GONE, planEvery: TRAFFIC_PLAN_EVERY, steerEvery: TRAFFIC_STEER_EVERY }); // (any way the player goes)
     this.skids = new SkidMarks(this.scene);
     this.smoke = new TireSmoke(this.post.unbloomed); // (lit, however brightly: no glow)
     this.sparks = new Sparks(this.scene);
@@ -1593,12 +1595,15 @@ export class Game {
     // Traffic AI on both carriageways (the player, the rivals and every wreck are
     // obstacles to both), then drive the NPC bodies along the planned paths.
     // (round the player all of it; the rivals and the police out only what they are about to touch, near the player)
-    const others = this.wakeOthers;
-    others.length = 0;
-    for (const r of this.rivals.list) others.push(r.car);
-    for (const p of this.police?.list ?? []) if (p.state !== 'parked') others.push(p.car);
-    const w = wakers(this.player, others, TRAFFIC_AWAKE);
-    this.trafficWorld.rouse(w.rousers, w.movers, this.simTime);
+    if (this.rouseNow) {
+      const others = this.wakeOthers;
+      others.length = 0;
+      for (const r of this.rivals.list) others.push(r.car);
+      for (const p of this.police?.list ?? []) if (p.state !== 'parked') others.push(p.car);
+      const w = wakers(this.player, others, TRAFFIC_AWAKE);
+      this.trafficWorld.rouse(w.rousers, w.movers, this.simTime);
+    }
+    this.rouseNow = !this.rouseNow;
     this.trafficWorld.stepAI(dt, this.simTime, (frame) => [{ ...this.playerBox(frame), id: PLAYER_OBSTACLE_ID, isPlayer: true }, ...this.rivals.obstacles(frame), ...(this.police?.obstacles(frame) ?? [])]);
 
     this.player.holdInPlace(this.flow.phase === 'countdown' || this.flow.phase === 'intro'); // (on the grid a burnout goes nowhere)
@@ -2114,7 +2119,7 @@ export class Game {
       if (npc.wrecked) continue; // (its engine dead)
       const agent = this.trafficWorld.sideOf(npc.id)?.sim.agents.get(npc.id);
       if (!agent) continue;
-      const t = TRAFFIC_ENGINE[npc.kind], part = npc.parts[0], p = part.mesh.position, v = part.body.linvel();
+      const t = TRAFFIC_ENGINE[npc.kind], p = npc.parts[0].mesh.position, v = npc.linvel();
       const e = trafficEngine(agent.v, agent.accel, t.gearing), s = next();
       s.key = npc.id;
       s.kind = t.kind;
@@ -2162,12 +2167,12 @@ export class Game {
     for (const npc of this.npcs.values()) {
       if (npc.wrecked) continue;
       const t = TRAFFIC_ROLL[npc.kind], cab = npc.parts[0], p = cab.mesh.position;
-      put(next(), 2 * npc.id, p.x, p.y, p.z, cab.body.linvel(), t.gain, t.pitch);
+      put(next(), 2 * npc.id, p.x, p.y, p.z, npc.linvel(), t.gain, t.pitch);
       const trailer = npc.parts[1];
       if (!trailer) continue;
       const axles = trailer.spec.axles, rear = axles.reduce((a, b) => a + b, 0) / axles.length;
       ROLL_AT.set(0, 0, rear).applyQuaternion(trailer.mesh.quaternion).add(trailer.mesh.position);
-      put(next(), 2 * npc.id + 1, ROLL_AT.x, ROLL_AT.y, ROLL_AT.z, trailer.body.linvel(), TRAILER_ROLL.gain, TRAILER_ROLL.pitch);
+      put(next(), 2 * npc.id + 1, ROLL_AT.x, ROLL_AT.y, ROLL_AT.z, npc.linvel(1), TRAILER_ROLL.gain, TRAILER_ROLL.pitch);
     }
     return n;
   }
