@@ -281,6 +281,9 @@ export class PlannerDriver implements Driver {
 
   drive(self: SelfState, traffic: TrafficBox[], p: CarParams = DEFAULT_CAR): DriveInput {
     this.clock += PHYSICS_DT;
+    // (an answer in since the last step taken first: whether a plan is due goes by the newest one)
+    const answer = this.source?.take();
+    if (answer && answer.stamp > this.staleUpTo) this.adopt(answer.plan, answer.stamp);
     if (!this.plan || this.planAge >= this.replanEvery) {
       const previous = this.plan && { plan: this.plan, age: this.planAge };
       const ego = egoOf(self, p, this.accelTable(), this.latAccel, this.brake);
@@ -289,8 +292,6 @@ export class PlannerDriver implements Driver {
       if (!this.source) this.adopt(coursePlan(ego, traffic, previous), this.clock);
       else if (!this.source.busy) this.source.request(this.clock, ego, traffic, previous);
     }
-    const answer = this.source?.take();
-    if (answer && answer.stamp > this.staleUpTo) this.adopt(answer.plan, answer.stamp);
     if (!this.plan) return { steer: 0, throttle: 0, brake: 0 }; // the first plan is on its way
     if (this.tracking) this.record(self);
     const age = this.planAge;
