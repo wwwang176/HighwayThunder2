@@ -177,7 +177,7 @@ export class Hud {
     root.innerHTML = html`
       <div id="countdown" class="countdown"></div>
       <div id="hud">
-        <div class="h-time float"><div class="lbl dash">Time</div><div class="num lean v" data-id="time">0:00<small>.000</small></div></div>
+        <div class="h-time float"><div class="lbl dash">Time</div><div class="num lean v"><span data-id="time">0:00</span><small data-id="timeFrac">.000</small></div></div>
         <div class="h-track float"><div class="line" data-id="line"><div class="done" data-id="done"></div>${[1, 2, 3, 4]
           .map((k) => `<i class="tick" style="left:${k * 20}%"></i>`)
           .join('')}${icon('icon-flag', 'flag')}</div><div class="remain num"><span data-id="remain">5.00</span><small>KM</small></div></div>
@@ -451,7 +451,11 @@ export class Hud {
       put(cd, 'display', 'none');
     }
 
-    put(this.el.time, 'html', timeHtml(phase === 'finished' ? (flow.finishTime ?? 0) : flow.raceTime));
+    // (its whole seconds and its fraction each their own text: no html parsed a frame, the seconds written once a second)
+    const time = formatTime(phase === 'finished' ? (flow.finishTime ?? 0) : flow.raceTime);
+    const dot = time.lastIndexOf('.');
+    put(this.el.time, 'text', time.slice(0, dot));
+    put(this.el.timeFrac, 'text', time.slice(dot));
     put(this.el.remain, 'text', (Math.max(0, this.flow.length - f.playerS) / 1000).toFixed(2));
     // Place, and an overtake (racing only: the grid shuffles at the start; not again within OVERTAKE_GAP - side by
     // side, the place goes back and forth).
@@ -553,9 +557,10 @@ export class Hud {
       put(d, 'display', r ? '' : 'none');
       if (!r) return;
       put(d, 'class', `car-dot${r.me ? ' me' : ''}`);
-      put(d, 'left', `${(progress(r.s, this.flow.length) * 100).toFixed(2)}%`);
+      // (by tenths of a percent - under a pixel of the line: written as a car moves on one, not every frame)
+      put(d, 'left', `${(progress(r.s, this.flow.length) * 100).toFixed(1)}%`);
       put(d, '--c', r.color);
     });
-    put(this.el.done, 'width', `${(progress(f.playerS, this.flow.length) * 100).toFixed(2)}%`);
+    put(this.el.done, 'width', `${(progress(f.playerS, this.flow.length) * 100).toFixed(1)}%`);
   }
 }

@@ -289,8 +289,26 @@ export class Centerline {
     }
     const i = Math.min(Math.floor(s / STEP), this.xs.length - 2);
     const a = i * STEP;
-    const p = this.advance(a, s - a);
-    return { x: this.xs[i] + p.x, z: this.zs[i] + p.z };
+    // On from the table's point before: along the heading halfway, by the chord of the bend there (curvature k:
+    // 1 - (kh)²/24 of h), and across toward its +d by h³k'/24 (the curvature changing along it, k') - the midpoint
+    // rule's own error, as near as advance's Simpson over a step with a third the lookups. Over a join of two pieces
+    // (k' changing there): advance.
+    const h = s - a;
+    const m = a + h / 2;
+    const j = this.pieceAt(m);
+    const end = j + 1 < this.starts.length ? this.starts[j + 1] : this.length;
+    if (this.starts[j] > a || end < s) {
+      const p = this.advance(a, h);
+      return { x: this.xs[i] + p.x, z: this.zs[i] + p.z };
+    }
+    const t = m - this.starts[j];
+    const len = end - this.starts[j];
+    const k = this.k0[j] + ((this.k1[j] - this.k0[j]) * t) / len;
+    const th = this.theta0[j] + this.k0[j] * t + ((this.k1[j] - this.k0[j]) * t * t) / (2 * len);
+    const along = h * (1 - (k * h) ** 2 / 24);
+    const across = (h * h * h * (this.k1[j] - this.k0[j])) / (24 * len);
+    const sin = Math.sin(th), cos = Math.cos(th);
+    return { x: this.xs[i] + along * sin + across * cos, z: this.zs[i] - along * cos + across * sin };
   }
 
   /** World point of road position (s, d). */
