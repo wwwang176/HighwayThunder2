@@ -1,3 +1,5 @@
+import { mountainSetupOf } from '../vehicles/mountainSetup';
+
 /**
  * How hard the rivals race: how fast they go at the most, a share of their own car's top speed - and on the mountain
  * road (where they seldom reach it) the share of their grip and brakes their line is planned to. Only that - their
@@ -33,5 +35,5 @@ export function applyDifficulty(level: number): number {
 /** A level's share of a mountain rival's grip its line is planned to, for its car (an unknown level: normal's). */
 export function mountainBudget(level: number, carId: string): number {
   const b = (DIFFICULTIES[level] ?? DIFFICULTIES[1]).mountainBudget;
-  return b[carId] ?? b['street-racer'];
+  return (b[carId] ?? b['street-racer']) * mountainSetupOf(carId).aiPace;
 }
