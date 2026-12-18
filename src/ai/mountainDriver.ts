@@ -32,8 +32,8 @@ export const MOUNTAIN_DRIVER = {
    * full lock - the wheel's whole range is ~0.55 rad; 10: half of it).
    */
   lowSoft: 10,
-  /** It aims at the line's speed this many seconds ahead (its braking a moment early: the pedals lag), at least `leadMin` m (off the line: the line starts at a standstill). */
-  lead: 0.35,
+  /** It aims at the line's speed this many seconds ahead (the pedals lag), at least `leadMin` m (off the line: the line starts at a standstill). */
+  lead: 0.175,
   leadMin: 5,
   /** A car ahead within this (m, bumper to bumper) and slower than it: passed on the side with more room, else followed. */
   passFrom: 40,
@@ -70,10 +70,12 @@ export const MOUNTAIN_DRIVER = {
    */
   gasRamp: 1,
   /**
-   * Full brake this far (m/s) past a metre a second over its aim (speedPedals). (The highway's 5: coming to a hairpin it
-   * was on the brakes half the time, lightly - over its aim by up to 6 m/s before they were full on.)
+   * Full brake this far (m/s) past `coast` over its aim (speedPedals): its braking late and hard, at the line's own
+   * speeds (the highway's 5 had it on the brakes lightly, twice as far).
    */
-  brakeRamp: 5,
+  brakeRamp: 0.6,
+  /** Its brakes on from this far (m/s) over its aim (speedPedals). */
+  coast: 1,
   /**
    * Drifting round every hairpin (the player's way: for show, slower or not; pulling the handbrake, sliding hard) -
    * its tight run (tighter than R `tight`): slowed for it by its line's own speed (speedAt), the handbrake pulled `kickEarly` s before
@@ -657,7 +659,7 @@ export class MountainDriver implements RivalDriver {
     // (the handbrake pulled coming into a hairpin, the wheel turned in)
     // (a planner's cap: following a car it cannot get by, a tighter path than its line's)
     if (this.external) target = Math.min(target, this.external.vAt(self.s + Math.max(T.leadMin, T.lead * v)));
-    const pedals = speedPedals(target, self.vLong, T.gasRamp, T.brakeRamp);
+    const pedals = speedPedals(target, self.vLong, T.gasRamp, T.brakeRamp, T.coast);
     if (pin) {
       if (this.kicked !== pin) {
         this.kicked = pin;
