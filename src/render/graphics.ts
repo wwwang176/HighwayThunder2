@@ -103,14 +103,15 @@ function mend(g: Partial<Graphics> | undefined): Graphics {
 }
 
 /**
- * The cars' reflections by level: how big each map, how often drawn (frames), the other racers' too. Mid: the
- * game's as tuned (the player's every 4th frame, the nearest racer's every 24th...); low: the player's only. The
- * other racers' only within 20 m (high) / 15 m (mid) of the player (the user's: 50 before).
+ * The cars' reflections by level (the user's): how big each map, how often drawn (frames), the other racers' too -
+ * their own maps only within 20 m (high) / 10 m (mid) of the player, low none; the rest, and off every car, the
+ * road's probes where each is. Each live map faded in over the one before (CarReflections): the slower ones sliding,
+ * not stepping.
  */
 const REFLECTIONS: Record<Exclude<Level, 'off'>, Pick<typeof REFLECTION, 'size' | 'ownEvery' | 'nearestEvery' | 'secondEvery' | 'restEvery' | 'othersWithin'>> = {
   high: { size: 256, ownEvery: 3, nearestEvery: 12, secondEvery: 24, restEvery: 48, othersWithin: 20 },
-  mid: { size: 256, ownEvery: 4, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 15 },
-  low: { size: 128, ownEvery: 6, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 0 },
+  mid: { size: 256, ownEvery: 4, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 10 },
+  low: { size: 256, ownEvery: 6, nearestEvery: 24, secondEvery: 48, restEvery: 96, othersWithin: 0 },
 };
 
 /** The glow's pictures by level, times the screen's (POST.bloomScale; mid: as tuned). */
