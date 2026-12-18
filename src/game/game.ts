@@ -69,8 +69,12 @@ type Reflecting = [CarReflections, THREE.Object3D];
 const MOUNTAIN_RIVALS = COURSE_RIVALS.mountain;
 /** The mountain road: the player's lane (d), where its grid is (s); below the road this far, a car has fallen off (put back). */
 const MOUNTAIN_LANE = MOUNTAIN.halfWidth / 2;
-/** The highway's probes (reflections off: render/roadProbes) this far before its start and past its finish (m). */
+/** The highway's probes (render/roadProbes) this far before its start and past its finish (m). */
 const PROBES_PAST = 300;
+/** A racer drawing its own reflection stops only this far (m) past REFLECTION.othersWithin of the player. */
+const OTHERS_SLACK = 3;
+/** (corridorOf's: filled each call) */
+const CORRIDOR = { ground: new THREE.Vector4(), across: new THREE.Vector4() };
 /**
  * The player's lamps while a probe of the road is drawn (Game.unseenByProbes), at the probe: the first both lamps' low
  * beam down the road, as a car's there (at a lamp's height: BEAM_LAMP_H), lighting the road, the ground and the boards
@@ -186,7 +190,7 @@ import { engineOf, type EngineKind } from '../audio/engineCatalog';
 import type { SirenSource } from '../audio/sound';
 import { trafficEngine, type TrafficGearing } from '../audio/spatial';
 import { CarReflections, REFLECTION, type ProbeView, type Unseen } from '../render/carReflections';
-import { PROBES, RoadProbes } from '../render/roadProbes';
+import { groundPlane, PROBES, RoadProbes } from '../render/roadProbes';
 
 /** The rivals' colours, for the HUD. */
 const RIVAL_CSS = RIVAL_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -2427,7 +2431,7 @@ export class Game {
 
   /**
    * The cars' reflections: the player's map, and the rivals' and police cars' each its own, of what is round it -
-   * theirs only within REFLECTION.othersWithin of the player (further, none: too small to see). Each drawn whole
+   * theirs only within REFLECTION.othersWithin of the player (further, on a course the road's probes). Each drawn whole
    * every so many frames, its faces spread over them (the user's call - by frames, a share of the game's rate): the
    * player's most often (ownEvery), then the nearest racer's, the second nearest's, the rest's.
    */
@@ -2437,16 +2441,17 @@ export class Game {
     const near = this.reflectOthers();
     this.reflections.adopt(this.player.mesh, true);
     this.reflections.adopt(this.scene);
-    if (!REFLECTION.on && this.probes.active) {
-      // Off (the graphics setting), on a course: the road's probes, drawn ahead of the player - each car looking up
-      // the two round it.
+    if (this.probes.active) {
+      // On a course: the road's probes, drawn ahead of the player - each car not drawing its own map looking up the
+      // two round it (off, every car).
       this.probes.update(this.scene, this.player.s, this.reflectAllNow, this.unseenByProbes);
-      this.reflectAllNow = false;
       this.reflections.probe(this.probes.view(this.player.s, this.viewOf(this.reflections)));
       for (const [car, r] of this.othersReflect) r.probe(this.probes.view(car.s, this.viewOf(r)));
-      return;
-    }
-    for (const r of [this.reflections, ...this.othersReflect.values()]) r.probe(null);
+      if (!REFLECTION.on) {
+        this.reflectAllNow = false;
+        return;
+      }
+    } else for (const r of [this.reflections, ...this.othersReflect.values()]) r.probe(null);
     if (!REFLECTION.on) {
       // Off (the graphics setting): the player's still map, every car reflecting it - drawn whole round the player's
       // car at each intro cut (and the first frame), not again in the race.
@@ -2456,6 +2461,9 @@ export class Game {
       return;
     }
     const P = REFLECTION;
+    // (each map looked up toward the road round its car: its surface, its edges' walls - none off a course)
+    this.corridorOf(this.reflections, this.player.s);
+    for (const [car, r] of this.othersReflect) if (r.drawing) this.corridorOf(r, car.s);
     if (this.reflectAllNow) {
       // (an intro's cut: every map whole now - the frame's cost hidden by the cut; their shares started afresh)
       this.reflectAllNow = false;
@@ -2487,7 +2495,20 @@ export class Game {
       this.othersDue -= 1;
       r.update(this.renderer, this.scene, car.position, 1, car);
     }
-    for (const [r] of near) r.follow(); // (each car's map turned with it since it was drawn)
+    // (each one drawing its own: its newest map faded on in)
+    this.reflections.tick();
+    for (const [r] of near) r.tick();
+  }
+
+  /** `r`'s road round a car at `s` (CarReflections.corridor): its surface, its across, its edges (the rails' d, a shoulder's too). */
+  private corridorOf(r: CarReflections, s: number): void {
+    if (!this.probes.active) return r.corridor(null);
+    const road = this.roadLine;
+    const th = road.heading(s), c = road.center(s);
+    const ax = Math.cos(th), az = Math.sin(th);
+    CORRIDOR.across.set(ax, 0, az, -(ax * c.x + az * c.z));
+    const edge = (side: 1 | -1) => (this.mountain ? roadEdges(road).at(s, side) : RAIL_D);
+    r.corridor(groundPlane(road, s, CORRIDOR.ground), CORRIDOR.across, -edge(-1), edge(1));
   }
 
   /** A reflection's view of the road's probes (filled each frame). */
@@ -2512,8 +2533,10 @@ export class Game {
       let r = this.othersReflect.get(car);
       if (!r) this.othersReflect.set(car, (r = new CarReflections(REFLECTION, null, this.reflections)));
       r.adopt(car.mesh, true);
+      // (on within othersWithin, off again only past it by OTHERS_SLACK: not back and forth - each its copies anew)
       const d = car.mesh.position.distanceTo(this.player.mesh.position);
-      const on = d < REFLECTION.othersWithin;
+      const W = REFLECTION.othersWithin;
+      const on = W > 0 && d < W + (r.drawing ? OTHERS_SLACK : 0);
       r.setActive(on);
       if (on) near.push([[r, car.mesh], d]);
       else this.othersOwed.delete(r);

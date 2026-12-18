@@ -12,8 +12,9 @@ import { selfOccluded, selfOcclusionDim, withSelfOcclusion } from './selfOcclusi
  * per original) - the paint's copy given a clear coat (a sharp gloss over the paint, as a car's lacquer). The copies are
  * this renderer's alone (the title's garage draws the same cars' materials with another renderer).
  *
- * Off (the graphics setting: `on` false), on a course the road's probes (render/roadProbes: `probe`, PROBE_PARS) -
- * maps drawn along the road ahead, each car's parts looking up the two round it; elsewhere (the garage, the practice
+ * A live map shown once drawn whole, faded in over the one before (FADE_PARS). A car not drawing its own (off, or a
+ * racer far from the player), on a course the road's probes (render/roadProbes: `probe`, PROBE_PARS) - maps drawn
+ * along the road ahead, each car's parts looking up the two round it. Off elsewhere (the garage, the practice
  * ground) a still map: drawn whole once (redraw: the race's at each intro cut) and not again, fixed to the world (not
  * turned with the car) - the sky, the far ridges or city, the lamps round it; the reflections that share it
  * (`stillFrom`: the other racers' the player's) reflecting it too.
@@ -31,7 +32,10 @@ export interface ReflectionParams {
   near: number;
   /** The cube camera's height over the car's origin (m). */
   lift: number;
-  /** The other racers (rivals, police) within this (m) of the player reflect too - each its own map; further, none. */
+  /**
+   * The other racers (rivals, police) within this (m) of the player reflect too - each its own map; further (a few m
+   * past it once drawing), the road's probes where each is (none off a course).
+   */
   othersWithin: number;
   /** The traffic within this (m) of the car drawn for it, out of the screen's view or not (beside it, behind it). */
   carsWithin: number;
@@ -68,13 +72,13 @@ export interface ReflectionParams {
 
 export const REFLECTION: ReflectionParams = {
   on: true,
-  size: 256,
+  size: 256, // (mid's)
   strength: 0.6, // (the user's, in the reflections' lab - the windows glass, the clear coat sharp)
   clearcoat: 1,
   clearcoatRoughness: 0.005,
   near: 0.2,
   lift: 0.3,
-  othersWithin: 15, // (mid's: graphics.ts REFLECTIONS)
+  othersWithin: 10, // (mid's: graphics.ts REFLECTIONS)
   carsWithin: 50, // (the user's 2026-12-14, 60 before - and only these now, not every car in the screen's view too)
   lightFromMap: false,
   windows: 3,
@@ -98,8 +102,109 @@ function reflects(m: THREE.Material): m is THREE.MeshStandardMaterial {
 const all = new Set<CarReflections>();
 const FRUSTUM = new THREE.Frustum();
 const VIEW = new THREE.Matrix4();
-const TURN = new THREE.Quaternion();
-const INVERSE = new THREE.Quaternion();
+/** Each renderer's blurring of the live maps (CarReflections.blur). */
+const BLURRERS = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+
+/**
+ * A live map's bright things spread a texel each way before it is blurred (the user's: as a glow) - the white posts,
+ * the lamps' heads, the signs, a texel or less across in it, there in one drawing and not the next (flickering as one
+ * fades into the other, at any size short of 1024): each texel the brightest of its 3x3, those as bright as `from`
+ * (luminance) partly, `full` wholly - the dark as it is. `on` false: blurred as drawn.
+ */
+export const SPREAD = { on: true, from: 0.3, full: 0.8 };
+const SPREAD_MATERIAL = new THREE.ShaderMaterial({
+  uniforms: { src: { value: null }, face: { value: 0 }, size: { value: 1 }, from: { value: SPREAD.from }, full: { value: SPREAD.full } },
+  vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+  fragmentShader: `
+uniform samplerCube src;
+uniform int face;
+uniform float size;
+uniform float from;
+uniform float full;
+// (a cube face's point (-1..1 across, up its rows) as the direction it holds - the cube map's own layout)
+vec3 dirOf( vec2 st ) {
+	if ( face == 0 ) return vec3( 1.0, - st.y, - st.x );
+	if ( face == 1 ) return vec3( - 1.0, - st.y, st.x );
+	if ( face == 2 ) return vec3( st.x, 1.0, st.y );
+	if ( face == 3 ) return vec3( st.x, - 1.0, - st.y );
+	if ( face == 4 ) return vec3( st.x, - st.y, 1.0 );
+	return vec3( - st.x, - st.y, - 1.0 );
+}
+void main() {
+	vec2 st = gl_FragCoord.xy / size * 2.0 - 1.0;
+	float px = 2.0 / size;
+	vec4 c = textureLod( src, dirOf( st ), 0.0 );
+	vec3 m = c.rgb;
+	for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+		vec3 n = textureLod( src, dirOf( st + vec2( float( x ), float( y ) ) * px ), 0.0 ).rgb;
+		m = max( m, n * smoothstep( from, full, dot( n, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
+	}
+	gl_FragColor = vec4( m, c.a );
+}`,
+  depthTest: false,
+  depthWrite: false,
+  blending: THREE.NoBlending,
+});
+const SPREAD_SCENE = new THREE.Scene();
+const SPREAD_QUAD = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), SPREAD_MATERIAL);
+SPREAD_QUAD.frustumCulled = false;
+SPREAD_SCENE.add(SPREAD_QUAD);
+const SPREAD_CAMERA = new THREE.OrthographicCamera();
+
+/** `src`'s six faces into `out` (the same size), its bright things spread (SPREAD). */
+function spreadBright(renderer: THREE.WebGLRenderer, src: THREE.Texture, out: THREE.WebGLCubeRenderTarget): void {
+  const u = SPREAD_MATERIAL.uniforms;
+  u.src.value = src;
+  u.size.value = out.width;
+  u.from.value = SPREAD.from;
+  u.full.value = SPREAD.full;
+  const target = renderer.getRenderTarget();
+  const face = renderer.getActiveCubeFace();
+  const mip = renderer.getActiveMipmapLevel();
+  for (let f = 0; f < 6; f++) {
+    u.face.value = f;
+    renderer.setRenderTarget(out, f);
+    renderer.render(SPREAD_SCENE, SPREAD_CAMERA);
+  }
+  renderer.setRenderTarget(target, face, mip);
+}
+/**
+ * Each face is drawn anti-aliased (`samples` a texel) into a 2D target of its size, then copied into the cube's face
+ * (three draws no cube target multisampled): a post less than a texel across covers some of a texel's samples and is
+ * there as faint in every drawing, not whole in one and gone in the next. 0: drawn straight into the cube.
+ */
+export const SMOOTH = { samples: 4 };
+/** The 2D targets the faces are drawn in, by size (one for all the maps of that size). */
+const SMOOTHED = new Map<number, THREE.WebGLRenderTarget>();
+const COPY_MATERIAL = new THREE.ShaderMaterial({
+  uniforms: { src: { value: null } },
+  vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+  fragmentShader: `
+uniform sampler2D src;
+void main() { gl_FragColor = texelFetch( src, ivec2( gl_FragCoord.xy ), 0 ); }`,
+  depthTest: false,
+  depthWrite: false,
+  blending: THREE.NoBlending,
+});
+const COPY_SCENE = new THREE.Scene();
+const COPY_QUAD = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), COPY_MATERIAL);
+COPY_QUAD.frustumCulled = false;
+COPY_SCENE.add(COPY_QUAD);
+
+/** The 2D target a `size` px face is drawn in with `samples`, made (or remade for new samples) when first wanted. */
+function smoothedOf(size: number, samples: number): THREE.WebGLRenderTarget {
+  let t = SMOOTHED.get(size);
+  if (t && t.samples !== samples) {
+    t.dispose();
+    t = undefined;
+  }
+  if (!t) {
+    t = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, generateMipmaps: false, samples });
+    SMOOTHED.set(size, t);
+  }
+  return t;
+}
+
 /** Every reflection's copies (a car's own: not taken over by another reflection adopting round it). */
 const anyCopy = new WeakSet<THREE.Material>();
 
@@ -217,10 +322,52 @@ vec4 probeLookup( const in vec3 dw, const in float mip ) {
  * part's own body blocks that direction (selfOcclusion: the parts that carry it).
  */
 const PROBE_AT = 'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );';
+/**
+ * A live map faded in over the one before it (`fadeMix`, 0..1: CarReflections' fade) - the reflection sliding from
+ * one drawing to the next, not stepping. Each blurred its own (fadeCur, fadePrev), both fixed to the world (the user's
+ * call): the road and the scenery where they are in either while the car turns (a drift) - no double image of them.
+ *
+ * And each looked up from where it was drawn (fadeCurAt, fadePrevAt) toward where the reflected ray meets the road
+ * round the car (CarReflections.corridor: the road's surface, a wall up from either edge - the rails, the posts by
+ * them): what is there in the same place in either map as the car goes on, not two of it, one fading out as the other
+ * fades in (the user's: the posts by the road). Eased off up the walls (CORRIDOR_UP m: the lamps, the buildings - far
+ * off, the walls no fit) and far along them (FAR_HIT m): those looked up as they are.
+ */
+const CORRIDOR_UP = [4, 8];
+const FADE_PARS = `
+uniform samplerCube fadeCur;
+uniform samplerCube fadePrev;
+uniform float fadeMix;
+uniform vec3 fadeCurAt;
+uniform vec3 fadePrevAt;
+uniform vec4 corrGround;
+uniform vec4 corrSide;
+uniform vec2 corrEdges;
+uniform float corrOn;
+varying vec3 vProbeWorld;
+vec4 fadeLookup( const in vec3 dw, const in float mip ) {
+	vec3 p = vProbeWorld;
+	float t = 1e4;
+	float h = dot( corrGround.xyz, p ) + corrGround.w;
+	float down = dot( corrGround.xyz, dw );
+	if ( h > 0.0 && down < -1e-3 ) t = - h / down;
+	float u = dot( corrSide.xyz, p ) + corrSide.w;
+	float across = dot( corrSide.xyz, dw );
+	float tw = across > 1e-3 ? ( corrEdges.y - u ) / across : across < -1e-3 ? ( corrEdges.x - u ) / across : -1.0;
+	if ( tw > 0.0 ) t = min( t, tw );
+	vec3 hit = p + t * dw;
+	float up = dot( corrGround.xyz, hit ) + corrGround.w;
+	float keep = corrOn * ( 1.0 - smoothstep( ${FAR_HIT[0].toFixed(1)}, ${FAR_HIT[1].toFixed(1)}, t ) ) * ( 1.0 - smoothstep( ${CORRIDOR_UP[0].toFixed(1)}, ${CORRIDOR_UP[1].toFixed(1)}, up ) );
+	vec4 a = textureLod( fadePrev, normalize( mix( dw, normalize( hit - fadePrevAt ), keep ) ), mip );
+	vec4 b = textureLod( fadeCur, normalize( mix( dw, normalize( hit - fadeCurAt ), keep ) ), mip );
+	return mix( a, b, fadeMix );
+}
+`;
+const FADED_AT = `vec4 envMapColor = fadeLookup( reflectVec, roughnessToMip( roughness ) );`;
 const PROBED = STRETCHED.replace(
   PROBE_AT,
-  `#ifdef ROAD_PROBES\n\t\t\tvec4 envMapColor = probeLookup( reflectVec, roughnessToMip( roughness ) );\n\t\t\t#else\n\t\t\t${PROBE_AT}\n\t\t\t#endif\n\t\t\t${selfOcclusionDim('envMapColor', 'reflectVec')}`,
-).replace('#ifdef USE_ENVMAP', `#ifdef USE_ENVMAP\n#ifdef ROAD_PROBES\n${PROBE_PARS}\n#endif`);
+  `#if defined( ROAD_PROBES )\n\t\t\tvec4 envMapColor = probeLookup( reflectVec, roughnessToMip( roughness ) );\n\t\t\t#elif defined( LIVE_FADE )\n\t\t\t${FADED_AT}\n\t\t\t#else\n\t\t\t${PROBE_AT}\n\t\t\t#endif\n\t\t\t${selfOcclusionDim('envMapColor', 'reflectVec')}`,
+).replace('#ifdef USE_ENVMAP', `#ifdef USE_ENVMAP\n#ifdef ROAD_PROBES\n${PROBE_PARS}\n#endif\n#ifdef LIVE_FADE\n${FADE_PARS}\n#endif`);
 if (PROBED === STRETCHED || !PROBED.includes('probeLookup( reflectVec')) throw new Error('carReflections: three\'s envmap chunk changed');
 /** The fragment's world position, for the probes' lookup. */
 const WORLD_AT = '#include <worldpos_vertex>';
@@ -359,8 +506,17 @@ export class RoundDrawing {
         for (const o of SPHERED) if (!FRUSTUM.intersectsSphere(o.userData.reflectSphere as THREE.Sphere)) out.push(o);
       }
       for (const o of out) o.visible = false;
-      renderer.setRenderTarget(this.target, this.face);
-      renderer.render(scene, cam.children[this.face] as THREE.Camera);
+      if (SMOOTH.samples > 0) {
+        const smoothed = smoothedOf(this.size, SMOOTH.samples);
+        renderer.setRenderTarget(smoothed);
+        renderer.render(scene, cam.children[this.face] as THREE.Camera);
+        COPY_MATERIAL.uniforms.src.value = smoothed.texture;
+        renderer.setRenderTarget(this.target, this.face);
+        renderer.render(COPY_SCENE, SPREAD_CAMERA);
+      } else {
+        renderer.setRenderTarget(this.target, this.face);
+        renderer.render(scene, cam.children[this.face] as THREE.Camera);
+      }
       for (const o of out) o.visible = true;
       drawn++;
       this.face = (this.face + 1) % 6;
@@ -380,16 +536,39 @@ const AT = new THREE.Vector3();
 export class CarReflections {
   private round: RoundDrawing;
   private readonly copies = new Map<THREE.Material, THREE.MeshStandardMaterial>();
-  /** Its car's own parts' copies (adopt `own`): their map turned with the car between its drawings (follow). */
+  /** Its car's own parts' copies (adopt `own`: a material may be shared with the traffic). */
   private readonly ownCopies = new Map<THREE.Material, THREE.MeshStandardMaterial>();
-  /** Reflecting (off: its car's parts as without - a racer far from the player). */
+  /** Drawing its own map (off: a racer far from the player - on a course the road's probes, else its parts as without). */
   private active = true;
-  /** Its map drawn whole since it was (re)made or turned on: till then its parts as without (not a map half drawn, or one of where its car was long ago). */
+  /** Its map drawn whole since it was (re)made or turned on: till then the probes, or its parts as without (not a map half drawn, or one of where its car was long ago). */
   private ready = false;
-  /** The car (update's `own`) and its turn as its map was last drawn whole (null: not yet). */
-  private car: THREE.Object3D | null = null;
-  private drawnTurn: THREE.Quaternion | null = null;
-  private readonly turned = new THREE.Euler();
+  /**
+   * Live: its maps drawn whole, blurred for the parts' roughness (two in turn, `latest` the newest: the one before
+   * faded out under it - FADE_PARS), the fade's uniforms; frames since the newest was blurred, the fade's length
+   * (frames the newest took to draw), and the next map shown at once (none faded from: a cut, a map anew).
+   */
+  private readonly blurred: (THREE.WebGLCubeRenderTarget | null)[] = [null, null];
+  /** Its newest map's bright things spread (spreadBright), to be blurred. */
+  private spread: THREE.WebGLCubeRenderTarget | null = null;
+  private latest = 0;
+  private readonly fadeUniforms = {
+    fadeCur: { value: null as THREE.Texture | null },
+    fadePrev: { value: null as THREE.Texture | null },
+    fadeMix: { value: 1 },
+    fadeCurAt: { value: new THREE.Vector3() },
+    fadePrevAt: { value: new THREE.Vector3() },
+    corrGround: { value: new THREE.Vector4() },
+    corrSide: { value: new THREE.Vector4() },
+    corrEdges: { value: new THREE.Vector2() },
+    corrOn: { value: 0 },
+  };
+  /** Where each blurred map was drawn from (its faces' points, on average - drawn over frames); the faces so far. */
+  private readonly drawnAt = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly facesAt = new THREE.Vector3();
+  private facesSoFar = 0;
+  private sinceWhole = 0;
+  private fadeFrames = 1;
+  private fadeNext = false;
   /** Its copies' `reflectStretch` (1 / the stretch). */
   private readonly stretchK: THREE.IUniform<number> = { value: 1 };
 
@@ -418,14 +597,19 @@ export class CarReflections {
     all.add(this);
   }
 
-  /** Looking the road's probes up (off, on a course) - not the still map. */
+  /** Its own live map shown (drawn whole, blurred). */
+  private get live(): boolean {
+    return this.params.on && this.active && this.ready && !!this.blurred[0];
+  }
+
+  /** Looking the road's probes up (on a course, its own live map not shown) - not the still map. */
   private get probed(): boolean {
-    return !this.params.on && !!this.view;
+    return !!this.view && !this.live;
   }
 
   /**
-   * Off, on a course: the road's probes its parts look up, each frame (RoadProbes.view: those round its car), or none
-   * (the still map). From probes to none or back: its copies anew.
+   * On a course: the road's probes its parts look up while its own live map is not shown, each frame (RoadProbes.view:
+   * those round its car), or none (the still map; on: its parts as without). From probes to none or back: its copies anew.
    */
   probe(view: ProbeView | null): void {
     const was = this.probed;
@@ -482,30 +666,48 @@ export class CarReflections {
       if (occluded) withSelfOcclusion(shader);
       if (!this.params.lightFromMap) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', SPECULAR_ONLY);
       shader.uniforms.reflectStretch = this.stretchK;
-      Object.assign(shader.uniforms, this.probeUniforms);
+      Object.assign(shader.uniforms, this.probeUniforms, this.fadeUniforms);
       const probes = this.probed ? '#define ROAD_PROBES\n' : '';
       shader.fragmentShader =
         probes +
+        (this.live ? '#define LIVE_FADE\n' : '') +
         'uniform float reflectStretch;\n' +
         shader.fragmentShader
           .replace('#include <envmap_physical_pars_fragment>', PROBED)
           .replace('#include <lights_physical_pars_fragment>', glass ? GLASS_MAP_ONLY : COAT_MAP_ONLY);
-      if (probes)
+      if (probes || this.live)
         shader.vertexShader =
-          probes +
           'varying vec3 vProbeWorld;\n' +
           shader.vertexShader.replace(WORLD_AT, `${WORLD_AT}\n\tvProbeWorld = worldPosition.xyz;`);
     };
     c.customProgramCacheKey = () =>
-      `${key}|${this.params.lightFromMap ? 'lit' : 'reflectOnly'}|stretch|${glass ? 'glassMapOnly' : 'coatMapOnly'}${this.probed ? '|probes' : ''}${occluded ? '|selfOcclusion' : ''}`;
-    c.envMap = this.round.target.texture;
+      `${key}|${this.params.lightFromMap ? 'lit' : 'reflectOnly'}|stretch|${glass ? 'glassMapOnly' : 'coatMapOnly'}${this.probed ? '|probes' : ''}${this.live ? '|fade' : ''}${occluded ? '|selfOcclusion' : ''}`;
     copies.set(m, c);
     anyCopy.add(c);
     this.tune(c);
     return c;
   }
 
-  /** Reflecting or not (off: its copies without the map; on again, without it till it is drawn whole anew). */
+  /**
+   * The road round its car now, for its live maps' lookups (FADE_PARS): its surface's plane (up normal, offset: as
+   * groundPlane), its across (a level unit vector to the road's +d, and the offset: . point + w = d), and its edges'
+   * d either side (left, right) - or none (off a course: looked up as they are).
+   */
+  corridor(ground: THREE.Vector4 | null, across?: THREE.Vector4, left = 0, right = 0): void {
+    const u = this.fadeUniforms;
+    u.corrOn.value = ground ? 1 : 0;
+    if (!ground) return;
+    u.corrGround.value.copy(ground);
+    u.corrSide.value.copy(across!);
+    u.corrEdges.value.set(left, right);
+  }
+
+  /** Drawing its own map (setActive). */
+  get drawing(): boolean {
+    return this.active;
+  }
+
+  /** Drawing its own map or not (not: the probes, or its copies without a map; again, those till it is drawn whole anew). */
   setActive(active: boolean): void {
     if (active === this.active) return;
     this.active = active;
@@ -513,32 +715,42 @@ export class CarReflections {
     this.tuneAll();
   }
 
-  /** Its map to be drawn whole from the start before its parts reflect it again. */
+  /** Its map to be drawn whole from the start before its parts reflect it again (shown at once, not faded in). */
   private unready(): void {
     this.ready = false;
     this.round.face = 0;
-    this.drawnTurn = null;
+    this.fadeNext = true;
+  }
+
+  /** Its blurred maps (and their spread one) let go (a new size). */
+  private dropBlurred(): void {
+    this.spread?.dispose();
+    this.spread = null;
+    for (const b of this.blurred) b?.dispose();
+    this.blurred.fill(null);
+    this.latest = 0;
   }
 
   /** Done with (its car gone): its map and copies let go. */
   dispose(): void {
     this.round.dispose();
+    this.dropBlurred();
     for (const c of this.allCopies()) c.dispose();
     all.delete(this);
   }
 
   private tune(c: THREE.MeshStandardMaterial): void {
     const p = this.params;
-    const on = p.on && this.active && this.ready;
-    // (off: on a course the road's probes; else the still map, once it is drawn - its own or stillFrom's - fixed to
-    // the world - each paint's roughness at most stillPaintRoughness under it)
+    const on = this.live;
+    // (its live map not shown: on a course the road's probes; off elsewhere the still map, once it is drawn - its own
+    // or stillFrom's - each paint's roughness at most stillPaintRoughness under either)
     const probed = this.probed;
     const from = p.on || probed ? null : (this.stillFrom ?? this);
     const still = probed || !!from?.ready;
     this.stretchK.value = 1 / Math.max(1, this.stretch ?? p.stretch); // (a uniform: no shader change)
-    // (the probes' maps their own uniforms: the material's map one of the same size, for three's shader to look them up as)
-    c.envMap = on ? this.round.target.texture : probed ? this.view!.a : still ? from!.round.target.texture : null;
-    if (still) c.envMapRotation.set(0, 0, 0);
+    // (the live maps and the probes' their own uniforms: the material's map one of the same size, for three's shader
+    // to look them up as - the first blurred one, the same texture always: a new one would make three's program anew)
+    c.envMap = on ? this.blurred[0]!.texture : probed ? this.view!.a : still ? from!.round.target.texture : null;
     c.envMapIntensity = p.strength * reflectShare(c); // (a rim's lip, a disc: more of the map than the paint)
     if ((c as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
       const q = c as THREE.MeshPhysicalMaterial;
@@ -560,6 +772,7 @@ export class CarReflections {
     if (this.round.size !== this.params.size) {
       this.round.dispose();
       this.round = new RoundDrawing(this.params.size, this.params.near);
+      this.dropBlurred();
       this.unready();
     }
     // (on or off anew: the map it had stale - the live one of where the car was then, maybe half drawn; the still one
@@ -573,17 +786,45 @@ export class CarReflections {
   }
 
   /**
-   * Its car's own parts' map turned as the car has turned since the map was drawn whole: the reflection held to the
-   * body between drawings, changing only as one is drawn (the user's call) - not the world turning in it each frame
-   * while its map stays as drawn, what goes with the car (its headlights' pool, a racer on its tail) sliding off then
-   * snapping back as the next is drawn. Each frame, for every car reflecting (update does it for the one drawn).
+   * A frame on: its newest map faded in over the one before by as many frames as it took to draw (the user's: by
+   * frames). Each frame, for every car drawing its own.
    */
-  follow(): void {
-    if (!this.params.on || !this.car || !this.drawnTurn) return; // (off: the still map fixed to the world)
-    // (the turn since: now x then^-1; three samples the map at that's inverse - the body's turn undone)
-    this.car.getWorldQuaternion(TURN).multiply(INVERSE.copy(this.drawnTurn).invert());
-    this.turned.setFromQuaternion(TURN);
-    for (const c of this.ownCopies.values()) c.envMapRotation.copy(this.turned);
+  tick(): void {
+    this.sinceWhole++;
+    const m = this.fadeUniforms.fadeMix;
+    if (m.value < 1) m.value = Math.min(1, m.value + 1 / this.fadeFrames);
+  }
+
+  /** Its map drawn whole: blurred into the older of its two (the newest kept to fade from - none at first, or after a cut). */
+  private blur(renderer: THREE.WebGLRenderer): void {
+    let gen = BLURRERS.get(renderer);
+    if (!gen) BLURRERS.set(renderer, (gen = new THREE.PMREMGenerator(renderer)));
+    const first = !this.blurred[0];
+    const k = first ? 0 : this.latest ^ 1;
+    let src = this.round.target.texture;
+    if (SPREAD.on) {
+      this.spread ??= new THREE.WebGLCubeRenderTarget(this.round.size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      spreadBright(renderer, src, this.spread);
+      src = this.spread.texture;
+    }
+    this.blurred[k] = gen.fromCubemap(src, this.blurred[k] ?? undefined) as THREE.WebGLCubeRenderTarget;
+    this.drawnAt[k].copy(this.facesAt).divideScalar(Math.max(1, this.facesSoFar));
+    const u = this.fadeUniforms;
+    u.fadeCur.value = this.blurred[k]!.texture;
+    u.fadeCurAt.value.copy(this.drawnAt[k]);
+    if (first || this.fadeNext || !this.ready) {
+      u.fadePrev.value = u.fadeCur.value;
+      u.fadePrevAt.value.copy(this.drawnAt[k]);
+      u.fadeMix.value = 1;
+    } else {
+      u.fadePrev.value = this.blurred[this.latest]!.texture;
+      u.fadePrevAt.value.copy(this.drawnAt[this.latest]);
+      u.fadeMix.value = 0;
+      this.fadeFrames = Math.max(1, this.sinceWhole);
+    }
+    this.latest = k;
+    this.sinceWhole = 0;
+    this.fadeNext = false;
   }
 
   /** Where the traffic is to be drawn for the map, round `at` (BodyInstances' `near`; none when off). */
@@ -606,24 +847,29 @@ export class CarReflections {
     if ((live ? !this.active : this.stillFrom || this.ready) || faces < 1) return 0;
     // (the car's own drawn things - body, exhaust flames - not the car: its headlights' real lights stay)
     AT.set(at.x, at.y + this.params.lift, at.z);
-    const drawn = this.round.draw(renderer, scene, AT, faces, this.params.windows, { roots: own ? [own] : [] });
-    this.car = own ?? null;
     if (this.round.face === 0) {
-      // (whole: its turn as drawn - follow from it; reflected from now, if not yet)
-      if (own && live) this.drawnTurn = own.getWorldQuaternion(this.drawnTurn ?? new THREE.Quaternion());
+      this.facesAt.set(0, 0, 0);
+      this.facesSoFar = 0;
+    }
+    const drawn = this.round.draw(renderer, scene, AT, faces, this.params.windows, { roots: own ? [own] : [] });
+    this.facesAt.addScaledVector(AT, drawn);
+    this.facesSoFar += drawn;
+    if (this.round.face === 0) {
+      // (whole: live, blurred - faded in; reflected from now, if not yet)
+      if (live) this.blur(renderer);
       if (!this.ready) {
         this.ready = true;
         this.tuneAll();
         if (!live) for (const r of all) if (r.stillFrom === this) r.tuneAll(); // (those sharing the still map)
       }
     }
-    this.follow();
     return drawn;
   }
 
-  /** The map drawn whole now, from its first face (a face part-way through dropped): update's six. How many drawn. */
+  /** The map drawn whole now, from its first face (a face part-way through dropped), shown at once: update's six. How many drawn. */
   redraw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, own?: THREE.Object3D): number {
     this.round.face = 0;
+    this.fadeNext = true;
     if (!this.params.on) this.ready = false; // (the still map: drawn whole again, here)
     return this.update(renderer, scene, at, 6, own);
   }
