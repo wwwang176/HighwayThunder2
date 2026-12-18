@@ -106,69 +106,6 @@ const VIEW = new THREE.Matrix4();
 const BLURRERS = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
 
 /**
- * A live map's bright things spread a texel each way before it is blurred (the user's: as a glow) - the white posts,
- * the lamps' heads, the signs, a texel or less across in it, there in one drawing and not the next (flickering as one
- * fades into the other, at any size short of 1024): each texel the brightest of its 3x3, those as bright as `from`
- * (luminance) partly, `full` wholly - the dark as it is. `on` false: blurred as drawn.
- */
-export const SPREAD = { on: true, from: 0.3, full: 0.8 };
-const SPREAD_MATERIAL = new THREE.ShaderMaterial({
-  uniforms: { src: { value: null }, face: { value: 0 }, size: { value: 1 }, from: { value: SPREAD.from }, full: { value: SPREAD.full } },
-  vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
-  fragmentShader: `
-uniform samplerCube src;
-uniform int face;
-uniform float size;
-uniform float from;
-uniform float full;
-// (a cube face's point (-1..1 across, up its rows) as the direction it holds - the cube map's own layout)
-vec3 dirOf( vec2 st ) {
-	if ( face == 0 ) return vec3( 1.0, - st.y, - st.x );
-	if ( face == 1 ) return vec3( - 1.0, - st.y, st.x );
-	if ( face == 2 ) return vec3( st.x, 1.0, st.y );
-	if ( face == 3 ) return vec3( st.x, - 1.0, - st.y );
-	if ( face == 4 ) return vec3( st.x, - st.y, 1.0 );
-	return vec3( - st.x, - st.y, - 1.0 );
-}
-void main() {
-	vec2 st = gl_FragCoord.xy / size * 2.0 - 1.0;
-	float px = 2.0 / size;
-	vec4 c = textureLod( src, dirOf( st ), 0.0 );
-	vec3 m = c.rgb;
-	for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
-		vec3 n = textureLod( src, dirOf( st + vec2( float( x ), float( y ) ) * px ), 0.0 ).rgb;
-		m = max( m, n * smoothstep( from, full, dot( n, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
-	}
-	gl_FragColor = vec4( m, c.a );
-}`,
-  depthTest: false,
-  depthWrite: false,
-  blending: THREE.NoBlending,
-});
-const SPREAD_SCENE = new THREE.Scene();
-const SPREAD_QUAD = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), SPREAD_MATERIAL);
-SPREAD_QUAD.frustumCulled = false;
-SPREAD_SCENE.add(SPREAD_QUAD);
-const SPREAD_CAMERA = new THREE.OrthographicCamera();
-
-/** `src`'s six faces into `out` (the same size), its bright things spread (SPREAD). */
-function spreadBright(renderer: THREE.WebGLRenderer, src: THREE.Texture, out: THREE.WebGLCubeRenderTarget): void {
-  const u = SPREAD_MATERIAL.uniforms;
-  u.src.value = src;
-  u.size.value = out.width;
-  u.from.value = SPREAD.from;
-  u.full.value = SPREAD.full;
-  const target = renderer.getRenderTarget();
-  const face = renderer.getActiveCubeFace();
-  const mip = renderer.getActiveMipmapLevel();
-  for (let f = 0; f < 6; f++) {
-    u.face.value = f;
-    renderer.setRenderTarget(out, f);
-    renderer.render(SPREAD_SCENE, SPREAD_CAMERA);
-  }
-  renderer.setRenderTarget(target, face, mip);
-}
-/**
  * Each face is drawn anti-aliased (`samples` a texel) into a 2D target of its size, then copied into the cube's face
  * (three draws no cube target multisampled): a post less than a texel across covers some of a texel's samples and is
  * there as faint in every drawing, not whole in one and gone in the next. 0: drawn straight into the cube.
@@ -197,6 +134,7 @@ const COPY_SCENE = new THREE.Scene();
 const COPY_QUAD = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), COPY_MATERIAL);
 COPY_QUAD.frustumCulled = false;
 COPY_SCENE.add(COPY_QUAD);
+const COPY_CAMERA = new THREE.OrthographicCamera();
 
 /** The 2D target a `size` px face is drawn in with `samples`, made (or remade for new samples) when first wanted. */
 function smoothedOf(size: number, samples: number): THREE.WebGLRenderTarget {
@@ -519,7 +457,7 @@ export class RoundDrawing {
         renderer.render(scene, cam.children[this.face] as THREE.Camera);
         COPY_MATERIAL.uniforms.src.value = smoothed.texture;
         renderer.setRenderTarget(this.target, this.face);
-        renderer.render(COPY_SCENE, SPREAD_CAMERA);
+        renderer.render(COPY_SCENE, COPY_CAMERA);
       } else {
         renderer.setRenderTarget(this.target, this.face);
         renderer.render(scene, cam.children[this.face] as THREE.Camera);
@@ -555,8 +493,6 @@ export class CarReflections {
    * (frames the newest took to draw), and the next map shown at once (none faded from: a cut, a map anew).
    */
   private readonly blurred: (THREE.WebGLCubeRenderTarget | null)[] = [null, null];
-  /** Its newest map's bright things spread (spreadBright), to be blurred. */
-  private spread: THREE.WebGLCubeRenderTarget | null = null;
   private latest = 0;
   private readonly fadeUniforms = {
     fadeCur: { value: null as THREE.Texture | null },
@@ -729,10 +665,8 @@ export class CarReflections {
     this.fadeNext = true;
   }
 
-  /** Its blurred maps (and their spread one) let go (a new size). */
+  /** Its blurred maps let go (a new size). */
   private dropBlurred(): void {
-    this.spread?.dispose();
-    this.spread = null;
     for (const b of this.blurred) b?.dispose();
     this.blurred.fill(null);
     this.latest = 0;
@@ -808,13 +742,7 @@ export class CarReflections {
     if (!gen) BLURRERS.set(renderer, (gen = new THREE.PMREMGenerator(renderer)));
     const first = !this.blurred[0];
     const k = first ? 0 : this.latest ^ 1;
-    let src = this.round.target.texture;
-    if (SPREAD.on) {
-      this.spread ??= new THREE.WebGLCubeRenderTarget(this.round.size, { type: THREE.HalfFloatType, generateMipmaps: false });
-      spreadBright(renderer, src, this.spread);
-      src = this.spread.texture;
-    }
-    this.blurred[k] = gen.fromCubemap(src, this.blurred[k] ?? undefined) as THREE.WebGLCubeRenderTarget;
+    this.blurred[k] = gen.fromCubemap(this.round.target.texture, this.blurred[k] ?? undefined) as THREE.WebGLCubeRenderTarget;
     this.drawnAt[k].copy(this.facesAt).divideScalar(Math.max(1, this.facesSoFar));
     const u = this.fadeUniforms;
     u.fadeCur.value = this.blurred[k]!.texture;
