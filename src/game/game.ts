@@ -155,7 +155,7 @@ import { MountainScene } from '../world/mountainScene';
 import { SkidpadScene } from '../world/skidpadScene';
 import { SKIDPAD, skidpadRoad } from '../road/skidpad';
 import { Minimap } from '../ui/minimap';
-import { MountainDriver } from '../ai/mountainDriver';
+import { MOUNTAIN_DRIVER, MountainDriver } from '../ai/mountainDriver';
 import { MountainPlannerDriver } from '../ai/mountainPlannerDriver';
 import { mountainAi, mountainSetup, mountainSetupOf } from '../vehicles/mountainSetup';
 import { tunedMountainAi } from '../vehicles/mountainTuneGrip';
@@ -1163,9 +1163,11 @@ export class Game {
     this.probes.setCourse(this.skidpad ? null : { road: this.roadLine, from: -before, to: this.courseLength + after });
     this.gate.setRoad(this.roadLine);
     this.minimap?.setRoad(this.roadLine, this.courseLength);
-    // (the player's AI - the I key, past the finish - on the mountain road: its line worked out for this road)
+    // (the player's AI - the I key, past the finish - on the mountain road: its line worked out for this road, at its
+    // car's pace as the rivals')
     if (this.aiDriver instanceof MountainDriver || this.aiDriver instanceof MountainPlannerDriver) {
       const id = this.cars.player;
+      this.aiDriver.budget = MOUNTAIN_DRIVER.budget * mountainSetupOf(id).aiPace;
       this.aiDriver.setRoad(this.roadLine, tunedMountainAi(mountainAi(specOf(id).ai, mountainSetupOf(id)), id, this.cars.tuning?.[id]));
     }
     if (this.skidpad) this.player.resetAt(SKIDPAD.start, 0, 0);

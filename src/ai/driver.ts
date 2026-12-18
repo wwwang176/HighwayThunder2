@@ -48,8 +48,8 @@ export function selfStateOf(car: PlayerCar, speedCap: number): SelfState {
 
 /**
  * Pedals that bring the car from `v` to `target` (m/s): full throttle `ramp` m/s under it, full brake `brakeRamp` m/s
- * past COAST_BAND over it (THROTTLE_RAMP, BRAKE_RAMP: the highway's).
+ * past `coast` m/s over it (THROTTLE_RAMP, BRAKE_RAMP, COAST_BAND: the highway's).
  */
-export function speedPedals(target: number, v: number, ramp = THROTTLE_RAMP, brakeRamp = BRAKE_RAMP): { throttle: number; brake: number } {
-  return { throttle: clamp01((target - v) / ramp), brake: clamp01((v - target - COAST_BAND) / brakeRamp) };
+export function speedPedals(target: number, v: number, ramp = THROTTLE_RAMP, brakeRamp = BRAKE_RAMP, coast = COAST_BAND): { throttle: number; brake: number } {
+  return { throttle: clamp01((target - v) / ramp), brake: clamp01((v - target - coast) / brakeRamp) };
 }

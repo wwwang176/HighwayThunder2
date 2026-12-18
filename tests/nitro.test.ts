@@ -50,8 +50,9 @@ describe('nitro', () => {
 });
 
 /** The bursts an AI fires over `seconds` on full throttle (`eager` as keen), a full tank kept full: [start, end] each (s). */
-function bursts(ai: NitroAi, seconds: number, eager = 0): [number, number][] {
+function bursts(ai: NitroAi, seconds: number, eager = 0, tank = 1): [number, number][] {
   const n = new Nitro();
+  n.burnScale = tank;
   const dt = 0.01;
   const out: [number, number][] = [];
   for (let i = 0; i * dt < seconds; i++) {
@@ -70,6 +71,12 @@ describe('the AI\'s nitro', () => {
     const b = bursts(new NitroAi(() => 0), 6);
     expect(b[0][0]).toBe(0);
     expect(b[0][1] - b[0][0]).toBeCloseTo(NITRO.aiBurst[0], 1);
+    expect(b[1][0] - b[0][1]).toBeCloseTo(NITRO.aiGap[0], 1);
+  });
+
+  it('its bursts as much longer as its tank is bigger, the gaps as they are', () => {
+    const b = bursts(new NitroAi(() => 0), 6, 0, 1.5);
+    expect(b[0][1] - b[0][0]).toBeCloseTo(NITRO.aiBurst[0] * 1.5, 1);
     expect(b[1][0] - b[0][1]).toBeCloseTo(NITRO.aiGap[0], 1);
   });
 

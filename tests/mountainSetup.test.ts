@@ -85,8 +85,9 @@ describe('mountainSetup', () => {
     expect(s.esc).toBe(1);
     expect(s.comDrop).toBe(MOUNTAIN_SETUP.comDrop);
     expect(s.longGrip).toBe(MOUNTAIN_SETUP.longGrip);
-    const { ai, ...street } = mountainSetupOf(STREET_RACER.id);
-    expect(street).toEqual(MOUNTAIN_SETUP);
+    const { ai, aiPace, ...street } = mountainSetupOf(STREET_RACER.id);
+    expect({ ...street, aiPace: MOUNTAIN_SETUP.aiPace }).toEqual(MOUNTAIN_SETUP);
+    expect(aiPace).toBeGreaterThan(1);
     expect(ai?.gas).toBeGreaterThan(0);
     expect(mountainSetupOf('no-such-car')).toEqual(MOUNTAIN_SETUP);
   });
