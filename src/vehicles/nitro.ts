@@ -51,7 +51,7 @@ export class Nitro {
 }
 
 /**
- * The AI's use of it, by rule: on full throttle, a burst (NITRO.aiBurst s long, by chance) whenever there is enough
+ * The AI's use of it, by rule: on full throttle, a burst (NITRO.aiBurst s long, by chance, times its tank's size) whenever there is enough
  * in the tank for it, then off for a while (NITRO.aiGap s, by chance). `eager` (0..1) moves both toward
  * NITRO.aiBurstEager and aiGapEager (longer bursts, shorter gaps). `random`: its dice (0..1).
  */
@@ -65,14 +65,17 @@ export class NitroAi {
     this.next = this.random();
   }
 
-  /** A step of `dt` s at `throttle` (0..1), `eager` (0..1) as keen: whether to ask for nitro. */
-  want(dt: number, throttle: number, nitro: Nitro, eager = 0): boolean {
+  /**
+   * A step of `dt` s at `throttle` (0..1), `eager` (0..1) as keen: whether to ask for nitro. `tank`: its car's tank
+   * over NITRO.burn's (nitroBurn: the jdm's 1.5) - its bursts as much longer, the gaps as they are.
+   */
+  want(dt: number, throttle: number, nitro: Nitro, eager = 0, tank = nitro.burnScale): boolean {
     this.wait -= dt;
     if (this.burst > dt / 2) {
       this.burst -= dt;
       return true;
     }
-    const length = span(NITRO.aiBurst, NITRO.aiBurstEager, eager, this.next);
+    const length = span(NITRO.aiBurst, NITRO.aiBurstEager, eager, this.next) * tank;
     if (this.wait > dt / 2 || throttle < NITRO.aiThrottle || nitro.level < length / (NITRO.burn * nitro.burnScale)) return false;
     this.burst = length - dt;
     this.wait = length + span(NITRO.aiGap, NITRO.aiGapEager, eager, this.random());

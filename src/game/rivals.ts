@@ -475,7 +475,7 @@ export class Rivals<D extends RivalDriver = PlannerDriver> {
       const input = r.driver.drive(selfStateOf(r.car, aim), this.othersAsBoxes(r, view), r.car.params);
       const eager = r.finishTime === null ? RIVAL_TUNING.nitroEager * r.push : 0;
       r.car.params.nitroBurn = (r.base.nitroBurn ?? 1) / Math.max(1e-3, 1 - eager); // (the tank burnt as much slower)
-      r.car.prePhysics({ ...input, nitro: r.nitroAi.want(dt, input.throttle, r.car.nitro, eager) }, dt);
+      r.car.prePhysics({ ...input, nitro: r.nitroAi.want(dt, input.throttle, r.car.nitro, eager, r.base.nitroBurn ?? 1) }, dt);
     }
   }
 
