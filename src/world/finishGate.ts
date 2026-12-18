@@ -108,7 +108,8 @@ export class FinishGate {
         varying vec2 vAt;
         void main() {
           // Rising off the road: brightest on it, gone by the bars' tops, bands of it drifting up; brighter at its edges.
-          float y = vAt.y / size.y;
+          // (clamped: a multisampled pixel at the top edge reads vAt a little past it - pow of a negative is NaN)
+          float y = clamp(vAt.y / size.y, 0.0, 1.0);
           float edge = min(vAt.x, size.x - vAt.x);
           float rise = pow(1.0 - y, 2.2);
           float a = 0.16 * rise + 0.06 * smoothstep(0.6, 1.0, sin(vAt.y * 2.2 - time * 3.0) * 0.5 + 0.5) * rise;

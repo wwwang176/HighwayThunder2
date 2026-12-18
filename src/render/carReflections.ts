@@ -181,7 +181,14 @@ const COPY_MATERIAL = new THREE.ShaderMaterial({
   vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
   fragmentShader: `
 uniform sampler2D src;
-void main() { gl_FragColor = texelFetch( src, ivec2( gl_FragCoord.xy ), 0 ); }`,
+// (a NaN or infinite texel taken as black: the blur would spread it over the whole map, the paint reflecting it to
+// the screen's bloom - all black - and to the next car's map, and back). Told by its bits (an exponent all ones):
+// isnan/isinf are compiled away on some drivers.
+void main() {
+	vec4 c = texelFetch( src, ivec2( gl_FragCoord.xy ), 0 );
+	uvec4 e = floatBitsToUint( c ) & 0x7f800000u;
+	gl_FragColor = any( equal( e, uvec4( 0x7f800000u ) ) ) ? vec4( 0.0, 0.0, 0.0, 1.0 ) : c;
+}`,
   depthTest: false,
   depthWrite: false,
   blending: THREE.NoBlending,
