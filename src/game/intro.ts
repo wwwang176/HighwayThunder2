@@ -218,7 +218,6 @@ const CRUISE_GAP = 0.65;
 /** Their engines as heard (a share of the way from idle to the redline): the drift's on the throttle; the other's off it. */
 const DRIFT_REV = 0.72;
 const CRUISE_REV = 0.5;
-const UP = new THREE.Vector3(0, 1, 0);
 const linear = (t: number) => t;
 
 /**
@@ -524,7 +523,9 @@ export class Intro {
     const at = point(now.s, now.d);
     const inward = point(now.s, now.d + pass.inside).sub(at).setY(0).normalize();
     const fwd = go.clone().multiplyScalar(Math.cos(now.slip)).addScaledVector(inward, Math.sin(now.slip)).normalize();
-    const right = new THREE.Vector3().crossVectors(fwd, UP).normalize();
+    // (upright to the road there: a bend's bank tilts it in, its grade tips it)
+    const n = road.surfaceNormal(now.s, now.d);
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(n.x, n.y, n.z)).normalize();
     const up = new THREE.Vector3().crossVectors(right, fwd);
     const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd.clone().negate()));
     at.y += ride;
