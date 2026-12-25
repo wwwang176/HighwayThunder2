@@ -1650,6 +1650,7 @@ export class Game {
     const near = (x: number, z: number) => (x - pp.x) ** 2 + (z - pp.z) ** 2 < SMOKE_RANGE ** 2;
     // (an arcade drift: sliding sideways, marked and smoking - PlayerCar.slidingSideways)
     const sideways = this.player.slidingSideways;
+    this.skids.beginStep();
     this.player.wheels.forEach((w, i) => {
       const trace = tyreTrace(w, sideways); // (sliding by its slip; braked under the ABS, faint)
       this.skids.add(i, w.contactX, w.contactZ, w.dirX, w.dirZ, trace.mark, w.contactY);
@@ -2242,7 +2243,7 @@ export class Game {
       this.intro!.puffs().forEach((f) => {
         const kick = smokeKick(f.dirX, f.dirZ, f.omega, f.r, f.vx, f.vz);
         this.smoke.emit(60 + f.key, f.x, f.z, f.slip, f.vx, f.vz, play, kick.x, kick.z, f.y);
-        if (play > 0) this.skids.add(60 + f.key, f.x, f.z, f.dirX, f.dirZ, f.slip > 1.5 ? Math.min(1, (f.slip - 1.5) / 8) : 0, f.y);
+        if (play > 0) this.skids.add(60 + f.key, f.x, f.z, f.dirX, f.dirZ, f.slip > 1.5 ? Math.min(1, (f.slip - 1.5) / 8) : 0, f.y, true);
         now.add(60 + f.key);
       });
       for (const k of marked) if (!now.has(k)) this.skids.add(k, 0, 0, 0, 0, 0);
@@ -2250,6 +2251,7 @@ export class Game {
       if (this.flow.phase === 'intro' && this.intro!.countdownDue) this.startCountdown();
       if (over) this.finishIntro();
     }
+    this.skids.show(alpha);
     this.flares.begin();
     this.npcBeams.begin();
     this.player.render(alpha, this.flares);
