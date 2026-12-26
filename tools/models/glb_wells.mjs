@@ -5,14 +5,15 @@
 //
 //   node tools/models/glb_wells.mjs public/models/supercar.glb [--out OUT.glb] [--report]
 //
-// Each vertex of the `body` mesh inside a front tyre's round (nearer its axle than its tread, above the axle, across
+// Each vertex of the `body` mesh inside a front tyre's round (RADIUS about MIDDLE, above it, across
 // the car between the well's inner wall and the arch's lip) is put in on that wall (|x| WALL), its height and
 // place along kept: the well's top then runs from the arch's edge up over the tyre in to the wall, behind the disc at
 // any steering. The moved triangles' vertices get their normals from the triangles again. Run again, it moves nothing.
 import fs from 'fs';
 
-/** The front axle's middle as the car stands on its springs (up y, along z) and the tyre's radius (m, the file's). */
-const AXLE = { y: -0.175, z: -1.25 };
+/** The round the vertices to move lie in: the tyre's radius about a middle 3 cm over the axle (standing on its springs:
+ *  y -0.209) - about the axle itself, the lip's top (y 0.127) falls just outside it (up y, along z: m, the file's). */
+const MIDDLE = { y: -0.175, z: -1.25 };
 const RADIUS = 0.33;
 /** The well's inner wall, and across the car from where to where a vertex is moved in onto it (|x|, m): the arch's lip
  *  (0.912), not the fender's own edge just outside it (0.921: moved, it pulled the painted fender in with it). */
@@ -56,7 +57,7 @@ for (const prim of json.meshes[body.mesh].primitives) {
   const touched = new Set();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.get(i, 0), y = pos.get(i, 1), z = pos.get(i, 2);
-    if (Math.abs(x) < FROM || Math.abs(x) > TO || y < AXLE.y || Math.hypot(y - AXLE.y, z - AXLE.z) >= RADIUS) continue;
+    if (Math.abs(x) < FROM || Math.abs(x) > TO || y < MIDDLE.y || Math.hypot(y - MIDDLE.y, z - MIDDLE.z) >= RADIUS) continue;
     if (report) console.log(`${name}: ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)} -> |x| ${WALL}`);
     pos.set(i, 0, Math.sign(x) * WALL);
     touched.add(i);
